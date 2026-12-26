@@ -1,0 +1,15 @@
+# Local firmware & OEM dataset binaries (kept out of git)
+datasets/
+firmwares/
+
+# Build & tooling
+node_modules/
+dist/
+*.tsbuildinfo
+.vite/
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+.DS_Store
+*.log
