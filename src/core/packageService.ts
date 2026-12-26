@@ -162,6 +162,46 @@ export function importUserFile(
   throw new Error(`Unsupported file format "${fileName}". Expected .bin, .odx, .frf or .zip.`);
 }
 
+export interface ImportedZipProfile {
+  sourceLabel: string;
+  block7102Bytes: Uint8Array;
+  detectedChassisTarget: OdisChassisTarget | null;
+}
+
+function detectChassisTargetFromZip(
+  fileName: string,
+  entryNames: string[],
+): OdisChassisTarget | null {
+  const candidates = [...entryNames, fileName].join(' ');
+  if (/(?:^|[^a-z0-9])(0888|0848)(?:$|[^a-z0-9])|\brs5\b/i.test(candidates) && !/non[-_ ]?rs5/i.test(candidates)) {
+    return 'rs5';
+  }
+  if (/(?:^|[^a-z0-9])(0842|0853|0851|0781)(?:$|[^a-z0-9])|non[-_ ]?rs5/i.test(candidates)) {
+    return 'standard';
+  }
+  return null;
+}
+
+/**
+ * Restores a custom 7102 steering profile from an ODIS-E `.zip` package only.
+ * Rejects non-`.zip` files and validates embedded ODX CRC32 and 7102 structure.
+ */
+export function importOdisZipProfile(
+  fileName: string,
+  fileBytes: Uint8Array,
+): ImportedZipProfile {
+  if (!fileName.toLowerCase().endsWith('.zip')) {
+    throw new Error(`Only ODIS .zip packages can be imported (got "${fileName}").`);
+  }
+  const odisPkg = parseOdisPackageZip(fileBytes);
+  const parsed = parse7102(odisPkg.block7102Payload);
+  return {
+    sourceLabel: `Restored from ${fileName}`,
+    block7102Bytes: parsed.bytes,
+    detectedChassisTarget: detectChassisTargetFromZip(fileName, Object.keys(odisPkg.zipEntries)),
+  };
+}
+
 export function exportEditedArtifact(
   workspace: LoadedWorkspace,
   editedBytes: Uint8Array,

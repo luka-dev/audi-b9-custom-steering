@@ -1,9 +1,13 @@
 import React, { useMemo, useState } from 'react';
+import { interpPiecewiseLinear } from '../core/crc32';
 import type { CurveRow } from '../core/types';
 
 interface CurveChartProps {
   editedRow: CurveRow;
   stockRow: CurveRow;
+  refLabel?: string;
+  editedModeGain?: number;
+  stockModeGain?: number;
   maxRecommendedY: number;
   layerLabel: string;
   modeLabel: string;
@@ -13,12 +17,16 @@ interface CurveChartProps {
 export const CurveChart: React.FC<CurveChartProps> = ({
   editedRow,
   stockRow,
+  refLabel = 'Stock',
+  editedModeGain = 128,
+  stockModeGain = 128,
   maxRecommendedY,
   layerLabel,
   modeLabel,
   layerId = 'curve14',
 }) => {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [fixedY, setFixedY] = useState<boolean>(false);
 
   const width = 760;
   const height = 232;
@@ -29,28 +37,49 @@ export const CurveChart: React.FC<CurveChartProps> = ({
   const plotW = width - padL - padR;
   const plotH = height - padT - padB;
 
+  const editedScale = editedModeGain / 128;
+  const stockScale = stockModeGain / 128;
+  const showEffectiveGain = editedModeGain !== 128 || stockModeGain !== 128;
+
   const { maxX, maxY, editedPts, stockPts } = useMemo(() => {
     const editedMax = editedRow.x[editedRow.x.length - 1] || 0;
     const stockMax = stockRow.x[stockRow.x.length - 1] || 0;
     const mx = Math.max(1, editedMax, stockMax);
-    const allY = [...editedRow.y, ...stockRow.y, maxRecommendedY, 1024];
-    const my = Math.max(...allY);
+    const effEditedY =
+      layerId === 'curve14'
+        ? editedRow.x.map((xv) => interpPiecewiseLinear(editedRow.x, editedRow.y, xv * editedScale))
+        : editedRow.y.map((y) => y * editedScale);
+    const effStockY =
+      layerId === 'curve14'
+        ? stockRow.x.map((xv) => interpPiecewiseLinear(stockRow.x, stockRow.y, xv * stockScale))
+        : stockRow.y.map((y) => y * stockScale);
+    const my = fixedY
+      ? Math.ceil((maxRecommendedY * 1.05) / 64) * 64
+      : Math.ceil((Math.max(256, ...effEditedY, ...effStockY) * 1.12) / 64) * 64;
 
-    const toSvg = (xArr: number[], yArr: number[]) =>
+    const toSvg = (xArr: number[], rawY: number[], effY: number[]) =>
       xArr.map((xv, i) => ({
         sx: padL + (xv / mx) * plotW,
-        sy: padT + plotH - (yArr[i] / my) * plotH,
+        sy: padT + plotH - Math.min(1, effY[i] / my) * plotH,
         x: xv,
-        y: yArr[i],
+        y: Math.round(effY[i]),
+        rawY: rawY[i],
       }));
 
     return {
       maxX: mx,
       maxY: my,
-      editedPts: toSvg(editedRow.x, editedRow.y),
-      stockPts: toSvg(stockRow.x, stockRow.y),
+      editedPts: toSvg(editedRow.x, editedRow.y, effEditedY).map((pt) => ({
+        ...pt,
+        refAtX: Math.round(
+          layerId === 'curve14'
+            ? interpPiecewiseLinear(stockRow.x, stockRow.y, pt.x * stockScale)
+            : interpPiecewiseLinear(stockRow.x, stockRow.y, pt.x) * stockScale,
+        ),
+      })),
+      stockPts: toSvg(stockRow.x, stockRow.y, effStockY),
     };
-  }, [editedRow, stockRow, maxRecommendedY, plotW, plotH]);
+  }, [editedRow, stockRow, editedScale, stockScale, layerId, maxRecommendedY, fixedY, plotW, plotH]);
 
   const toPath = (pts: { sx: number; sy: number }[]) =>
     pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.sx.toFixed(1)} ${p.sy.toFixed(1)}`).join(' ');
@@ -70,15 +99,37 @@ export const CurveChart: React.FC<CurveChartProps> = ({
           </span>
         </div>
         <div className="flex items-center gap-4 text-[11px] text-zinc-400">
-          <span className="flex items-center gap-1.5">
-            <span className="inline-block h-0.5 w-4 border-t-2 border-dashed border-zinc-500" />
-            Stock
+          <div className="flex rounded border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]">
+            <button
+              type="button"
+              onClick={() => setFixedY(true)}
+              className={`rounded px-1.5 py-0.5 ${
+                fixedY ? 'bg-amber-500 font-semibold text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+              title="Keep Y-axis scale locked across all speed rows for direct comparison"
+            >
+              Fixed Y
+            </button>
+            <button
+              type="button"
+              onClick={() => setFixedY(false)}
+              className={`rounded px-1.5 py-0.5 ${
+                !fixedY ? 'bg-sky-500 font-semibold text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+              title="Auto-zoom Y-axis to current speed row peak"
+            >
+              Zoom Y
+            </button>
+          </div>
+          <span className="flex items-center gap-1.5 text-sky-300">
+            <span className="inline-block h-0.5 w-4 border-t-2 border-dashed border-sky-400" />
+            {refLabel}{stockModeGain !== 128 ? ` (×${stockScale.toFixed(2)})` : ''}
           </span>
           <span className="flex items-center gap-1.5">
             <span className="inline-block h-0.5 w-4 bg-amber-400" />
             {layerId === 'curve14'
-              ? `Edited (Q10 · ${(maxY / 1024).toFixed(1)} Nm scale)`
-              : `Edited (Angular Vel Target Q10)`}
+              ? `Effective (${showEffectiveGain ? `×${editedScale.toFixed(2)} · ` : ''}${(maxY / 1024).toFixed(2)} Nm scale)`
+              : `Effective Vel (${showEffectiveGain ? `×${editedScale.toFixed(2)}` : 'Q10'})`}
           </span>
         </div>
       </div>
@@ -94,7 +145,7 @@ export const CurveChart: React.FC<CurveChartProps> = ({
           >
             {layerId === 'curve14'
               ? '↑ Y: Motor Assist Output (Q10 · 1024 = 1.00 Nm)'
-              : '↑ Y: Velocity Loop Output (Q10)'}
+              : '↑ Y: Return Target Rate (Q10 · sub_3E428)'}
           </text>
           <text
             x={width - padR}
@@ -129,17 +180,19 @@ export const CurveChart: React.FC<CurveChartProps> = ({
             );
           })}
 
-          {/* Safe ceiling reference line */}
-          <line
-            x1={padL}
-            y1={recLineY}
-            x2={width - padR}
-            y2={recLineY}
-            stroke="#059669"
-            strokeWidth={1}
-            strokeDasharray="3 3"
-            opacity={0.55}
-          />
+          {/* Safe ceiling reference line (shown when inside zoomed band range) */}
+          {maxRecommendedY <= maxY && (
+            <line
+              x1={padL}
+              y1={recLineY}
+              x2={width - padR}
+              y2={recLineY}
+              stroke="#059669"
+              strokeWidth={1}
+              strokeDasharray="3 3"
+              opacity={0.55}
+            />
+          )}
 
           {editedPts.map((pt, i) => (
             <text
@@ -162,15 +215,16 @@ export const CurveChart: React.FC<CurveChartProps> = ({
           >
             {layerId === 'curve14'
               ? `X → Driver Torsion-Bar Torque (0..${maxX} Q10 = 0..${(maxX / 1024).toFixed(2)} Nm @ ${editedRow.speedKmh} km/h)`
-              : `X → Steering Rate / Demand Input (0..${maxX} @ ${editedRow.speedKmh} km/h)`}
+              : `X → Steering Angle |°| (0..${maxX} = 0..${(maxX / 10).toFixed(0)}° @ ${editedRow.speedKmh} km/h)`}
           </text>
 
-          {/* Stock curve */}
+          {/* Reference curve */}
           <path
             d={toPath(stockPts)}
             fill="none"
-            stroke="#71717a"
-            strokeWidth={1.75}
+            stroke="#38bdf8"
+            strokeOpacity={0.85}
+            strokeWidth={1.85}
             strokeDasharray="4 4"
           />
 
@@ -179,7 +233,7 @@ export const CurveChart: React.FC<CurveChartProps> = ({
 
           {/* Interactive vertices */}
           {editedPts.map((pt, i) => {
-            const diff = pt.y - (stockPts[i]?.y ?? pt.y);
+            const diff = pt.y - pt.refAtX;
             const isHovered = hoverIdx === i;
             return (
               <g
@@ -214,16 +268,29 @@ export const CurveChart: React.FC<CurveChartProps> = ({
               Point #{hoverIdx} · X = <span className="text-zinc-100">{editedPts[hoverIdx].x}</span>
             </div>
             <div className="text-zinc-400">
-              Stock: <span className="text-zinc-200">{stockPts[hoverIdx].y}</span> (
-              {(stockPts[hoverIdx].y / 1024).toFixed(2)} Nm)
+              {refLabel}: <span className="text-zinc-200">{editedPts[hoverIdx].refAtX}</span>{' '}
+              {layerId === 'curve14'
+                ? `(${(editedPts[hoverIdx].refAtX / 1024).toFixed(2)} Nm)`
+                : 'Q10'}
             </div>
             <div className="text-amber-400">
-              Edited: <span className="font-bold">{editedPts[hoverIdx].y}</span> (
-              {(editedPts[hoverIdx].y / 1024).toFixed(2)} Nm)
-              {editedPts[hoverIdx].y !== stockPts[hoverIdx].y && (
-                <span className="ml-1.5 text-emerald-400">
-                  {editedPts[hoverIdx].y > stockPts[hoverIdx].y ? '+' : ''}
-                  {editedPts[hoverIdx].y - stockPts[hoverIdx].y}
+              Effective: <span className="font-bold">{editedPts[hoverIdx].y}</span>{' '}
+              {layerId === 'curve14'
+                ? `(${(editedPts[hoverIdx].y / 1024).toFixed(2)} Nm)`
+                : 'Q10'}
+              {editedModeGain !== 128 && (
+                <span className="ml-1 text-zinc-400">[raw {editedPts[hoverIdx].rawY}]</span>
+              )}
+              {editedPts[hoverIdx].y !== editedPts[hoverIdx].refAtX && (
+                <span
+                  className={`ml-1.5 ${
+                    editedPts[hoverIdx].y > editedPts[hoverIdx].refAtX
+                      ? 'text-emerald-400'
+                      : 'text-amber-400'
+                  }`}
+                >
+                  {editedPts[hoverIdx].y > editedPts[hoverIdx].refAtX ? '+' : ''}
+                  {editedPts[hoverIdx].y - editedPts[hoverIdx].refAtX}
                 </span>
               )}
             </div>

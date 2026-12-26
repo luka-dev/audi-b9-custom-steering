@@ -4,9 +4,9 @@ import {
   AlertTriangle,
   ShieldCheck,
   ShieldAlert,
-  Activity,
 } from 'lucide-react';
 import type { PresetsByMode, SlotPresetTag } from '../App';
+import type { OemReferenceId } from '../core/oemReferences';
 import type { DetailedSafetyReport } from '../core/safetyLimits';
 import {
   DRIVE_SELECT_LABELS,
@@ -15,26 +15,10 @@ import {
   type DriveSelectMode,
   type ExportFormat,
   type OdisChassisTarget,
+  type Parsed7102,
 } from '../core/types';
 import type { UiMode } from './HeaderBar';
-
-const SLOT_SHORT_NAMES: Record<SlotPresetTag, string> = {
-  as_4_5_stock: 'A/S Stock',
-  rs_stock: 'RS Stock',
-  feather_silk: 'Silk',
-  alpine_light: 'Alpine',
-  gt_comfort: 'GT',
-  nordic_grip: 'Nordic',
-  porsche_911: '911',
-  hydraulic_classic: 'Hydro',
-  rolls_royce: 'Rolls',
-  rally_quick: 'Rally',
-  track_sport: 'Track',
-  rs_pp: 'RS++',
-  split_ds: 'Rolls↔Trk',
-  oem_stock: 'Stock',
-  custom: 'Custom',
-};
+import { LiveExplorerCard } from './LiveExplorerCard';
 
 function deriveAutoExportTag(presets: PresetsByMode): string {
   const [c, a, d] = presets;
@@ -52,6 +36,8 @@ function deriveAutoExportTag(presets: PresetsByMode): string {
 interface ExportDockProps {
   uiMode: UiMode;
   activeMode: DriveSelectMode;
+  parsedCurrent: Parsed7102;
+  compareRefId: OemReferenceId;
   presetsByMode: PresetsByMode;
   modeReports: [DetailedSafetyReport, DetailedSafetyReport, DetailedSafetyReport];
   chassisFeel: ChassisFeelState;
@@ -59,6 +45,7 @@ interface ExportDockProps {
   diff: BlockDiffSummary;
   modifiedModes: [boolean, boolean, boolean];
   chassisTarget: OdisChassisTarget | null;
+  onChangeCompareRefId: (id: OemReferenceId) => void;
   onChangeChassisTarget: (target: OdisChassisTarget) => void;
   onSelectMode: (mode: DriveSelectMode) => void;
   onExport: (format: ExportFormat, customTag: string, allowUnsafe?: boolean) => void;
@@ -67,6 +54,8 @@ interface ExportDockProps {
 export const ExportDock: React.FC<ExportDockProps> = ({
   uiMode,
   activeMode,
+  parsedCurrent,
+  compareRefId,
   presetsByMode,
   modeReports,
   chassisFeel,
@@ -74,6 +63,7 @@ export const ExportDock: React.FC<ExportDockProps> = ({
   diff,
   modifiedModes,
   chassisTarget,
+  onChangeCompareRefId,
   onChangeChassisTarget,
   onSelectMode,
   onExport,
@@ -81,20 +71,13 @@ export const ExportDock: React.FC<ExportDockProps> = ({
   const autoTag = useMemo(() => deriveAutoExportTag(presetsByMode), [presetsByMode]);
   const [manualTag, setManualTag] = useState<string | null>(null);
   const [confirmUnsafe, setConfirmUnsafe] = useState<boolean>(false);
-  const { cockpitMetrics: m, overall, violations } = safetyReport;
+  const { overall, violations } = safetyReport;
   const isDanger = overall.severity === 'danger';
   const effectiveTag = manualTag ?? autoTag;
 
   useEffect(() => {
     if (!isDanger) setConfirmUnsafe(false);
   }, [isDanger]);
-
-  const meterRows = [
-    { label: 'Parking Ease', val: m.parkingEasePct, color: 'bg-emerald-400' },
-    { label: 'Highway Weight', val: m.highwayWeightPct, color: 'bg-amber-400' },
-    { label: 'Road Feedback', val: m.roadFeedbackPct, color: 'bg-rose-400' },
-    { label: 'Auto-Centering', val: m.autoCenteringPct, color: 'bg-sky-400' },
-  ];
 
   // Human-readable plain English change summary derived strictly from diff vs selected OEM baseline
   const plainChanges: string[] = [];
@@ -114,193 +97,20 @@ export const ExportDock: React.FC<ExportDockProps> = ({
     }
   }
 
-  const effectivePeakNm = Math.max(...safetyReport.bandEditedPeakNm);
-
   return (
     <aside className="flex flex-col gap-3 lg:sticky lg:top-[64px] lg:self-start">
-      {/* Live Steering Feel Radar Card (All 3 DS Contours + Stock Reference) */}
-      <div className="rounded-xl border border-zinc-800 bg-zinc-900/80 p-3">
-        <div className="mb-2 flex items-center justify-between">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-200">
-            <Activity className="h-3.5 w-3.5 text-amber-400" />
-            Preview ({DRIVE_SELECT_LABELS[activeMode]})
-          </div>
-          <span
-            className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${
-              chassisFeel.lpfAsilSyncValid
-                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                : 'border-rose-500/40 bg-rose-500/10 text-rose-300'
-            }`}
-          >
-            {uiMode === 'pro'
-              ? chassisFeel.lpfAsilSyncValid
-                ? 'ASIL Sync ✓'
-                : 'LPF Desync!'
-              : chassisFeel.lpfAsilSyncValid
-                ? 'LPF Sync ✓'
-                : 'Needs Sync'}
-          </span>
-        </div>
-
-        <div className="mb-2 flex items-center gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 p-2">
-          {/* Multi-contour SVG Radar: Stock baseline + Comfort/Auto/Dynamic outlines + Active fill */}
-          <div className="relative flex h-24 w-[112px] shrink-0 items-center justify-center">
-            {(() => {
-              const cx = 62;
-              const cy = 49;
-              const rMax = 28;
-              const toPoints = (metrics: {
-                parkingEasePct: number;
-                highwayWeightPct: number;
-                roadFeedbackPct: number;
-                autoCenteringPct: number;
-              }) => [
-                [cx, cy - (metrics.parkingEasePct / 100) * rMax],
-                [cx + (metrics.highwayWeightPct / 100) * rMax, cy],
-                [cx, cy + (metrics.roadFeedbackPct / 100) * rMax],
-                [cx - (metrics.autoCenteringPct / 100) * rMax, cy],
-              ];
-              const toPoly = (pts: number[][]) =>
-                pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
-              const stockPoly = toPoly(
-                toPoints({
-                  parkingEasePct: 62,
-                  highwayWeightPct: 52,
-                  roadFeedbackPct: 50,
-                  autoCenteringPct: 55,
-                }),
-              );
-              const inactiveStrokes = ['#34d399', '#38bdf8', '#fb7185'] as const;
-              const activePts = toPoints(m);
-              return (
-                <svg viewBox="0 0 124 98" className="h-24 w-[112px] select-none">
-                  {[0.33, 0.66, 1].map((s) => (
-                    <polygon
-                      key={s}
-                      points={`${cx},${cy - rMax * s} ${cx + rMax * s},${cy} ${cx},${cy + rMax * s} ${cx - rMax * s},${cy}`}
-                      fill="none"
-                      stroke="#27272a"
-                      strokeWidth="1"
-                    />
-                  ))}
-                  <line x1={cx} y1={cy - rMax} x2={cx} y2={cy + rMax} stroke="#27272a" strokeWidth="1" />
-                  <line x1={cx - rMax} y1={cy} x2={cx + rMax} y2={cy} stroke="#27272a" strokeWidth="1" />
-                  <polygon
-                    points={stockPoly}
-                    fill="none"
-                    stroke="#52525b"
-                    strokeWidth="1"
-                    strokeDasharray="2 2"
-                  />
-                  {([0, 1, 2] as DriveSelectMode[])
-                    .filter((modeIdx) => modeIdx !== activeMode)
-                    .map((modeIdx) => (
-                      <polygon
-                        key={modeIdx}
-                        points={toPoly(toPoints(modeReports[modeIdx].cockpitMetrics))}
-                        fill="none"
-                        stroke={inactiveStrokes[modeIdx]}
-                        strokeOpacity="0.45"
-                        strokeWidth="1.1"
-                        strokeDasharray="3 2"
-                      />
-                    ))}
-                  <polygon
-                    points={toPoly(activePts)}
-                    fill="rgba(56, 189, 248, 0.24)"
-                    stroke="#38bdf8"
-                    strokeWidth="1.75"
-                  />
-                  {activePts.map(([x, y], idx) => (
-                    <circle key={idx} cx={x} cy={y} r="2.2" fill="#f59e0b" />
-                  ))}
-                  <text x={cx} y={11} textAnchor="middle" className="fill-zinc-400 text-[8px]">
-                    Park
-                  </text>
-                  <text x={94} y={cy + 3} textAnchor="start" className="fill-zinc-400 text-[8px]">
-                    Hwy
-                  </text>
-                  <text x={cx} y={91} textAnchor="middle" className="fill-zinc-400 text-[8px]">
-                    Road
-                  </text>
-                  <text x={30} y={cy + 3} textAnchor="end" className="fill-zinc-400 text-[8px]">
-                    Return
-                  </text>
-                </svg>
-              );
-            })()}
-          </div>
-
-          <div className="flex-1 space-y-1.5">
-            {meterRows.map((row) => (
-              <div key={row.label} className="text-[10px]">
-                <div className="flex justify-between text-zinc-400">
-                  <span>{row.label}</span>
-                  <span className="font-mono text-zinc-200">{row.val}%</span>
-                </div>
-                <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
-                  <div
-                    className={`h-full rounded-full transition-all duration-200 ${row.color}`}
-                    style={{ width: `${row.val}%` }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* All-3 Drive Select Slot Summary Pills */}
-        <div className="mb-2 grid grid-cols-3 gap-1">
-          {([0, 1, 2] as DriveSelectMode[]).map((modeIdx) => {
-            const sev = modeReports[modeIdx].overall.severity;
-            const dotClass =
-              sev === 'danger'
-                ? 'bg-rose-400'
-                : sev === 'warn'
-                  ? 'bg-amber-400'
-                  : 'bg-emerald-400';
-            const isActive = modeIdx === activeMode;
-            return (
-              <button
-                key={modeIdx}
-                type="button"
-                onClick={() => onSelectMode(modeIdx)}
-                title={`${DRIVE_SELECT_LABELS[modeIdx]}: ${SLOT_SHORT_NAMES[presetsByMode[modeIdx]]} (${sev.toUpperCase()})`}
-                className={`flex items-center justify-between gap-1 rounded-md border px-1.5 py-1 text-left text-[10px] transition ${
-                  isActive
-                    ? 'border-amber-500/60 bg-amber-500/10 text-zinc-100'
-                    : 'border-zinc-800 bg-zinc-950/70 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
-                }`}
-              >
-                <span className="truncate">
-                  <span className="font-semibold text-zinc-300">
-                    {DRIVE_SELECT_LABELS[modeIdx][0]}:
-                  </span>{' '}
-                  {SLOT_SHORT_NAMES[presetsByMode[modeIdx]]}
-                </span>
-                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} />
-              </button>
-            );
-          })}
-        </div>
-
-        {uiMode === 'pro' && (
-          <div className="grid grid-cols-3 gap-1.5 rounded-lg bg-zinc-950/70 p-2 text-center font-mono text-[10px]">
-            <div>
-              <div className="text-zinc-500">Bump Filter α</div>
-              <div className="text-zinc-200">{(chassisFeel.lpfMovingQ8 / 256).toFixed(2)}</div>
-            </div>
-            <div>
-              <div className="text-zinc-500">Effective Peak</div>
-              <div className="text-amber-300">{effectivePeakNm.toFixed(2)} Nm</div>
-            </div>
-            <div>
-              <div className="text-zinc-500">Center Force</div>
-              <div className="text-sky-300">{chassisFeel.modeReturns[activeMode].returnStrengthGain}</div>
-            </div>
-          </div>
-        )}
-      </div>
+      <LiveExplorerCard
+        uiMode={uiMode}
+        activeMode={activeMode}
+        parsedCurrent={parsedCurrent}
+        compareRefId={compareRefId}
+        presetsByMode={presetsByMode}
+        modeReports={modeReports}
+        chassisFeel={chassisFeel}
+        safetyReport={safetyReport}
+        onChangeCompareRefId={onChangeCompareRefId}
+        onSelectMode={onSelectMode}
+      />
 
       {/* Violations Banner */}
       {violations.length > 0 && (

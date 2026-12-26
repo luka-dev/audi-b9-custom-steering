@@ -26,7 +26,7 @@ export const DiffSafetyTab: React.FC<DiffSafetyTabProps> = ({
       rule: `Point X0 must stay 0; Park ${SAFE_LIMITS.parkingHighwaySliders.parkingPctRange[0]}..+${SAFE_LIMITS.parkingHighwaySliders.parkingPctRange[1]}%, Hwy ${SAFE_LIMITS.parkingHighwaySliders.highwayPctRange[0]}..+${SAFE_LIMITS.parkingHighwaySliders.highwayPctRange[1]}%`,
     },
     {
-      name: 'On-Center & Fluidity (curve10)',
+      name: 'Active Return Rate (curve10)',
       oem: 'Up to 5600 Q10',
       safe: `60%..135% (up to ${SAFE_LIMITS.curve10.recommendedMaxQ10} Q10)`,
       hard: `${SAFE_LIMITS.curve10.hardMaxQ10} Q10 (8.00 Nm); 0 km/h row = 0`,

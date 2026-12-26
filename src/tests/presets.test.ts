@@ -108,11 +108,18 @@ describe('OEM & Custom Steering Presets', () => {
     expect(dynReturnSafe).toEqual(asStock);
   });
 
-  it('builds procedural Audi RS4/RS5 spec over 0853 boilerplate with ok / zero violations and preserves column shape on Park nudge', () => {
+  it('builds genuine Audi RS5 0848 spec with ok / zero violations and preserves column shape on Park nudge', () => {
     const rsResult = applyPresetRecipe(asStock, asStock, 'rs_stock', 2, 'all_modes', {
       asStock7102: asStock,
     });
     expect(verifyTrailerCrc32(rsResult).valid).toBe(true);
+    const rs0848Path = join(
+      process.cwd(),
+      'datasets/decoded_bins/X0411/B9_RS5_8W2_0848_7102_TOEM.bin',
+    );
+    if (existsSync(rs0848Path)) {
+      expect(rsResult).toEqual(new Uint8Array(readFileSync(rs0848Path)));
+    }
     const parsedRs = parse7102(rsResult);
     expect(parsedRs.modeGains.curve10).toEqual([128, 128, 128]);
     expect(parsedRs.modeGains.curve14).toEqual([128, 128, 128]);
@@ -177,5 +184,46 @@ describe('OEM & Custom Steering Presets', () => {
     const feel = readChassisFeel(copied);
     expect(feel.modeReturns[1].returnStrengthGain).toBe(feel.modeReturns[2].returnStrengthGain);
     expect(feel.modeReturns[1].returnAttackGain).toBe(feel.modeReturns[2].returnAttackGain);
+  });
+
+  it('keeps highway bands 5..7 untouched when nudging park weight on RS5 0848 and flags RS modeGain inflation', () => {
+    const rsResult = applyPresetRecipe(asStock, asStock, 'rs_stock', 2, 'all_modes', {
+      asStock7102: asStock,
+    });
+    const rsZeroPark = applyParkingAndHighwayWeight(rsResult, asStock, 2, 0, 0, 'park');
+    const rsPark = applyParkingAndHighwayWeight(rsResult, asStock, 2, -6, 0, 'park');
+    const rsParkVsRsBase = applyParkingAndHighwayWeight(rsResult, rsResult, 2, -6, 0, 'park');
+    const parsedBefore = parse7102(rsResult);
+    const parsedZeroPark = parse7102(rsZeroPark);
+    const parsedAfter = parse7102(rsPark);
+    const parsedAfterRsBase = parse7102(rsParkVsRsBase);
+
+    for (const band of [5, 6, 7]) {
+      const rowBefore = parsedBefore.curve14.find((r) => r.mode === 2 && r.speedBand === band)!;
+      const rowAfter = parsedAfter.curve14.find((r) => r.mode === 2 && r.speedBand === band)!;
+      expect(rowAfter.x).toEqual(rowBefore.x);
+      expect(rowAfter.y).toEqual(rowBefore.y);
+    }
+    const parkRowBefore = parsedBefore.curve14.find((r) => r.mode === 2 && r.speedBand === 0)!;
+    const parkRowZeroBase = parsedZeroPark.curve14.find((r) => r.mode === 2 && r.speedBand === 0)!;
+    const parkRowAfter = parsedAfter.curve14.find((r) => r.mode === 2 && r.speedBand === 0)!;
+    const parkRowAfterRsBase = parsedAfterRsBase.curve14.find((r) => r.mode === 2 && r.speedBand === 0)!;
+    expect(parkRowAfter.y[8]).toBeLessThan(parkRowZeroBase.y[8]);
+    expect(parkRowAfterRsBase.y[8]).toBeLessThan(parkRowBefore.y[8]);
+
+    // Inflating modeGain on RS5 0848 (128 -> 148) must NOT be exempted as stock RS5
+    const baselineReport = evaluateDetailedSafety(parsedBefore, parsedBase, 2);
+    const parsedGainInflated = parse7102(rsResult);
+    parsedGainInflated.modeGains.curve14[2] = 148;
+    const inflatedReport = evaluateDetailedSafety(parsedGainInflated, parsedBase, 2);
+    expect(inflatedReport.bandEditedPeakNm[2]).toBeGreaterThan(baselineReport.bandEditedPeakNm[2]);
+    expect(inflatedReport.overall.severity).not.toBe('ok');
+
+    // Non-monotonic curve14 row triggers sub_40516 -> DTC 0x3998 danger violation
+    const nonMono = parse7102(asStock);
+    nonMono.curve14[2].y[5] = nonMono.curve14[2].y[4] - 50;
+    const monoReport = evaluateDetailedSafety(nonMono, parsedBase, 2);
+    expect(monoReport.overall.severity).toBe('danger');
+    expect(monoReport.violations.some((v) => v.code === 'c14_non_monotonic')).toBe(true);
   });
 });

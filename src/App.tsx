@@ -21,9 +21,11 @@ import {
 } from './core/mapCodec';
 import {
   exportEditedArtifact,
+  importOdisZipProfile,
   loadStockWorkspace,
   type LoadedWorkspace,
 } from './core/packageService';
+import type { OemReferenceId } from './core/oemReferences';
 import { applyPresetRecipe, type QuickRecipeId } from './core/presets';
 import {
   applyParkingAndHighwayWeight,
@@ -74,6 +76,35 @@ const MAX_HISTORY_ENTRIES = 120;
 
 const STOCK_SLOTS: PresetsByMode = ['as_4_5_stock', 'as_4_5_stock', 'as_4_5_stock'];
 
+function detectModifiedModes(currentBytes: Uint8Array, base: Uint8Array): [boolean, boolean, boolean] {
+  const c14Spec = B9_8W0909144_PROFILE.layers.curve14;
+  const c10Spec = B9_8W0909144_PROFILE.layers.curve10;
+  return ([0, 1, 2] as DriveSelectMode[]).map((m) => {
+    const rowChanged = (spec: typeof c14Spec) => {
+      for (let b = 0; b < spec.speedBands; b++) {
+        const off = spec.tableOffset + (b * spec.modeCount + m) * spec.strideBytes;
+        for (let k = 0; k < spec.strideBytes; k++) {
+          if (currentBytes[off + k] !== base[off + k]) return true;
+        }
+      }
+      return false;
+    };
+    const gainChanged =
+      currentBytes[0x02cb + m] !== base[0x02cb + m] ||
+      currentBytes[0x02ce + m] !== base[0x02ce + m];
+    const retScalarChanged =
+      currentBytes[CHASSIS_OFFSETS.returnAttackModeStart + m * 2] !==
+        base[CHASSIS_OFFSETS.returnAttackModeStart + m * 2] ||
+      currentBytes[CHASSIS_OFFSETS.returnAttackModeStart + m * 2 + 1] !==
+        base[CHASSIS_OFFSETS.returnAttackModeStart + m * 2 + 1] ||
+      currentBytes[CHASSIS_OFFSETS.returnStrengthModeStart + m * 2] !==
+        base[CHASSIS_OFFSETS.returnStrengthModeStart + m * 2] ||
+      currentBytes[CHASSIS_OFFSETS.returnStrengthModeStart + m * 2 + 1] !==
+        base[CHASSIS_OFFSETS.returnStrengthModeStart + m * 2 + 1];
+    return rowChanged(c14Spec) || rowChanged(c10Spec) || gainChanged || retScalarChanged;
+  }) as [boolean, boolean, boolean];
+}
+
 export function App() {
   const [workspace] = useState<LoadedWorkspace>(() => {
     const ws = loadStockWorkspace('a5_0853');
@@ -104,6 +135,8 @@ export function App() {
   const [selectedBand, setSelectedBand] = useState<number>(2); // ~40 km/h
   const [showDelta, setShowDelta] = useState<boolean>(true);
   const [chassisTarget, setChassisTarget] = useState<OdisChassisTarget | null>(null);
+  const [compareRefId, setCompareRefId] = useState<OemReferenceId>('a5_0853');
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const lastCoalesceRef = useRef<{ key: string; at: number } | null>(null);
 
@@ -246,35 +279,10 @@ export function App() {
   const chassisFeel = useMemo(() => readChassisFeel(currentBytes), [currentBytes]);
 
   // Detect per-Drive-Select modifications vs active OEM baseline for dot indicators in HeaderBar
-  const modifiedModes = useMemo<[boolean, boolean, boolean]>(() => {
-    const base = currentRefStock;
-    return ([0, 1, 2] as DriveSelectMode[]).map((m) => {
-      const c14Spec = B9_8W0909144_PROFILE.layers.curve14;
-      const c10Spec = B9_8W0909144_PROFILE.layers.curve10;
-      const rowChanged = (spec: typeof c14Spec) => {
-        for (let b = 0; b < spec.speedBands; b++) {
-          const off = spec.tableOffset + (b * spec.modeCount + m) * spec.strideBytes;
-          for (let k = 0; k < spec.strideBytes; k++) {
-            if (currentBytes[off + k] !== base[off + k]) return true;
-          }
-        }
-        return false;
-      };
-      const gainChanged =
-        currentBytes[0x02cb + m] !== base[0x02cb + m] ||
-        currentBytes[0x02ce + m] !== base[0x02ce + m];
-      const retScalarChanged =
-        currentBytes[CHASSIS_OFFSETS.returnAttackModeStart + m * 2] !==
-          base[CHASSIS_OFFSETS.returnAttackModeStart + m * 2] ||
-        currentBytes[CHASSIS_OFFSETS.returnAttackModeStart + m * 2 + 1] !==
-          base[CHASSIS_OFFSETS.returnAttackModeStart + m * 2 + 1] ||
-        currentBytes[CHASSIS_OFFSETS.returnStrengthModeStart + m * 2] !==
-          base[CHASSIS_OFFSETS.returnStrengthModeStart + m * 2] ||
-        currentBytes[CHASSIS_OFFSETS.returnStrengthModeStart + m * 2 + 1] !==
-          base[CHASSIS_OFFSETS.returnStrengthModeStart + m * 2 + 1];
-      return rowChanged(c14Spec) || rowChanged(c10Spec) || gainChanged || retScalarChanged;
-    }) as [boolean, boolean, boolean];
-  }, [currentBytes, currentRefStock]);
+  const modifiedModes = useMemo<[boolean, boolean, boolean]>(
+    () => detectModifiedModes(currentBytes, currentRefStock),
+    [currentBytes, currentRefStock],
+  );
 
   const modeEditedRows = useMemo(() => {
     const all = activeLayer === 'curve14' ? parsedCurrent.curve14 : parsedCurrent.curve10;
@@ -302,27 +310,6 @@ export function App() {
     const out = new Uint8Array(currentBytes);
     out.set(currentRefStock.subarray(rowOff, rowOff + spec.strideBytes), rowOff);
     commitBytes(withRecalculatedTrailerCrc32(out));
-  };
-
-  const handleCopyDonorSingleLayer = (donorId: string, donorMode: DriveSelectMode) => {
-    try {
-      const donorBlock =
-        donorId === 'rs_spec'
-          ? applyPresetRecipe(
-              workspace.baseBlock7102,
-              workspace.baseBlock7102,
-              'rs_stock',
-              donorMode,
-              'all_modes',
-              { asStock7102: workspace.baseBlock7102 },
-            )
-          : loadStockWorkspace(donorId).baseBlock7102;
-      commitBytes(
-        copyModeFromDonor(currentBytes, donorBlock, activeMode, donorMode, activeLayer),
-      );
-    } catch (e) {
-      setErrorMsg(e instanceof Error ? e.message : String(e));
-    }
   };
 
   const handleApplyQuickRecipe = (
@@ -370,6 +357,37 @@ export function App() {
         });
       }
     } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const handleImportZip = async (file: File) => {
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const imported = importOdisZipProfile(file.name, bytes);
+      const changed = detectModifiedModes(imported.block7102Bytes, workspace.baseBlock7102);
+      const restoredSlots: PresetsByMode = [
+        changed[0] ? 'custom' : 'as_4_5_stock',
+        changed[1] ? 'custom' : 'as_4_5_stock',
+        changed[2] ? 'custom' : 'as_4_5_stock',
+      ];
+      commitBytes(imported.block7102Bytes, {
+        refStock: workspace.baseBlock7102,
+        presetsByMode: restoredSlots,
+      });
+      if (imported.detectedChassisTarget) {
+        setChassisTarget(imported.detectedChassisTarget);
+      }
+      const targetNote =
+        imported.detectedChassisTarget === 'rs5'
+          ? ' · Target detected: Real RS5 (7101: 0888)'
+          : imported.detectedChassisTarget === 'standard'
+            ? ' · Target detected: Non-RS5 (7101: 0842)'
+            : '';
+      setStatusMsg(`${imported.sourceLabel}${targetNote}`);
+      setErrorMsg(null);
+    } catch (e) {
+      setStatusMsg(null);
       setErrorMsg(e instanceof Error ? e.message : String(e));
     }
   };
@@ -437,13 +455,30 @@ export function App() {
           }));
           setErrorMsg(null);
         }}
-        onResetAll={() =>
+        onResetAll={() => {
+          setStatusMsg(null);
           commitBytes(new Uint8Array(currentRefStock), {
             refStock: currentRefStock,
             presetsByMode: [...STOCK_SLOTS],
-          })
-        }
+          });
+        }}
+        onImportZip={handleImportZip}
       />
+
+      {statusMsg && (
+        <div className="mx-auto mt-3 max-w-[1640px] px-4">
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs text-emerald-200">
+            <span>{statusMsg}</span>
+            <button
+              type="button"
+              onClick={() => setStatusMsg(null)}
+              className="rounded border border-emerald-400/40 px-1.5 py-0.5 text-[10px] hover:bg-emerald-500/25"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
 
       {errorMsg && (
         <div className="mx-auto mt-3 max-w-[1640px] px-4">
@@ -460,7 +495,7 @@ export function App() {
         </div>
       )}
 
-      <main className="mx-auto grid max-w-[1640px] grid-cols-1 gap-4 p-4 lg:grid-cols-[1fr_310px]">
+      <main className="mx-auto grid max-w-[1640px] grid-cols-1 gap-4 p-4 lg:grid-cols-[1fr_340px]">
         <section className="min-w-0">
           {visibleTab === 'cockpit' && (
             <FeelCockpitTab
@@ -550,6 +585,8 @@ export function App() {
               selectedBand={selectedBand}
               showDelta={showDelta}
               modeGainValue={activeGain}
+              parsedCurrent={parsedCurrent}
+              compareRefId={compareRefId}
               modeEditedRows={modeEditedRows}
               modeStockRows={modeStockRows}
               onChangeLayer={setActiveLayer}
@@ -581,7 +618,6 @@ export function App() {
                   ),
                 )
               }
-              onCopyDonorLayer={handleCopyDonorSingleLayer}
               onChangeModeGain={(gain) =>
                 commitBytes(writeModeGain(currentBytes, activeLayer, activeMode, gain))
               }
@@ -610,10 +646,12 @@ export function App() {
           )}
         </section>
 
-        {/* Pinned Right Export & Live Feel Dock */}
+        {/* Pinned Right Export & Live Explorer Dock */}
         <ExportDock
           uiMode={uiMode}
           activeMode={activeMode}
+          parsedCurrent={parsedCurrent}
+          compareRefId={compareRefId}
           presetsByMode={presetsByMode}
           modeReports={modeReports}
           chassisFeel={chassisFeel}
@@ -621,6 +659,7 @@ export function App() {
           diff={diff}
           modifiedModes={modifiedModes}
           chassisTarget={chassisTarget}
+          onChangeCompareRefId={setCompareRefId}
           onChangeChassisTarget={setChassisTarget}
           onSelectMode={setActiveMode}
           onExport={handleExport}

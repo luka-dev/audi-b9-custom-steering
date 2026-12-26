@@ -1,12 +1,13 @@
+import { unzlibSync } from 'fflate';
+import { MASTER_BASE_7102_ZLIB_B64, OEM_XOR_RS5_0848_ZLIB_B64 } from '../assets/stock/stockPackages';
 import { B9_8W0909144_PROFILE } from './catalog/b9_8w0909144';
 import {
   applyChassisFeelAxis,
   applyModeReturnAxis,
-  applyRs5FactoryChassis,
+  CHASSIS_OFFSETS,
   resetChassisFeelFromBase,
-  resetModeReturnFromBase,
 } from './chassisFeel';
-import { readU16LE, withRecalculatedTrailerCrc32, writeU16LE } from './crc32';
+import { base64ToBytes, interpPiecewiseLinear, readU16LE, withRecalculatedTrailerCrc32, writeU16LE } from './crc32';
 import { writeModeGain } from './mapCodec';
 import { applyTorqueSpeedMatrix, copyModeFromDonor, type ColumnFactorSpec } from './transforms';
 import type { DriveSelectMode } from './types';
@@ -100,7 +101,7 @@ export const CUSTOM_PRESET_LIST: CustomPresetMeta[] = [
   {
     id: 'split_ds',
     name: 'Rolls Barge (C) ↔ Track Monster (D)',
-    desc: 'Comfort = plush Rolls barge (+9% park / -17% hwy, -100 return); Auto = heavy daily; Dynamic = -48% raw Track Monster',
+    desc: 'Comfort = plush Rolls barge (+21% 1-finger park / -15% hwy, calm return); Auto = heavy daily (-17%..-26%); Dynamic = -48% raw Track Monster',
     intensity: 'extreme',
   },
 ];
@@ -395,19 +396,19 @@ const RECIPE_CALIBRATIONS: Record<CustomRecipeKey, RecipeCalibration> = {
     },
     perMode: (mode) => {
       if (mode === 0) {
-        // Comfort: true Rolls-Royce heavy barge (+9% park, -17% highway center, -100 creamy return)
+        // Comfort: true 1-finger Rolls-Royce barge (+21% park down to +9.5% @3-4Nm, -15% highway center, calm return without extra center spring)
         return {
-          c14Bands: [1.06, 1.04, 0.96, 0.9, 0.87, 0.84, 0.83, 0.82],
+          c14Bands: [1.18, 1.16, 1.07, 0.97, 0.9, 0.85, 0.83, 0.82],
           c14TorqueCols: {
-            park: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.99, 0.98, 0.96, 0.94, 0.93, 0.93],
+            park: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.99, 0.97, 0.95, 0.92, 0.9, 0.9],
             mid: [1.0, 0.97, 0.97, 0.98, 1.0, 1.02, 1.03, 1.03, 1.03, 1.03, 1.02, 1.01, 1.0, 1.0],
-            high: [1.0, 0.98, 0.98, 0.99, 1.01, 1.03, 1.06, 1.07, 1.08, 1.08, 1.08, 1.08, 1.08, 1.08],
+            high: [1.0, 0.98, 0.98, 0.99, 1.01, 1.04, 1.07, 1.08, 1.09, 1.09, 1.09, 1.09, 1.09, 1.09],
           },
-          c10Bands: [1.0, 1.04, 1.0, 0.96, 0.92, 0.88, 0.86, 0.85],
+          c10Bands: [1.0, 1.1, 1.06, 1.0, 0.95, 0.91, 0.88, 0.86],
           c10VelCols: [1.0, 0.96, 0.96, 0.97, 0.98, 1.0, 1.0, 1.0, 0.98, 0.98],
           c14Gain: 132,
-          c10Gain: 126,
-          returnStrength: -100,
+          c10Gain: 128,
+          returnStrength: -20,
           returnAttack: -100,
         };
       }
@@ -531,16 +532,101 @@ function resolveAsStockBaseline(candidate: Uint8Array): Uint8Array {
   return hydrateAsStockFromBoilerplate(candidate);
 }
 
-const RS_STOCK_SPEC = {
-  c14Bands: [0.98, 0.95, 0.92, 0.91, 0.95, 0.98, 0.97, 1.0],
-  c14TorqueCols: {
-    park: [1.0, 0.92, 0.95, 0.98, 1.0, 1.02, 1.04, 1.06, 1.06, 1.05, 1.04, 1.02, 1.0, 1.0],
-    mid: [1.0, 1.0, 0.99, 0.97, 0.95, 0.93, 0.91, 0.89, 0.88, 0.89, 0.91, 0.95, 1.02, 1.04],
-    high: [1.0, 1.08, 1.06, 1.03, 1.02, 1.01, 0.99, 0.96, 0.94, 0.92, 0.91, 0.95, 1.04, 1.08],
-  } as ColumnFactorSpec,
-  c10Bands: [1.0, 1.12, 1.02, 0.97, 0.95, 0.93, 0.91, 0.9],
-  c10VelCols: [1.0, 1.02, 1.02, 1.01, 1.0, 0.98, 0.96, 0.94, 0.92, 0.9],
-};
+let cachedCanonicalRs5_0848: Uint8Array | null = null;
+
+function getCanonicalRs5_0848(): Uint8Array {
+  if (!cachedCanonicalRs5_0848) {
+    const canonicalAsStock = hydrateAsStockFromBoilerplate(
+      unzlibSync(base64ToBytes(MASTER_BASE_7102_ZLIB_B64)),
+    );
+    const xorBytes = unzlibSync(base64ToBytes(OEM_XOR_RS5_0848_ZLIB_B64));
+    if (xorBytes.length !== canonicalAsStock.length) {
+      throw new Error('Corrupt OEM RS5 0848 XOR delta length');
+    }
+    const out = new Uint8Array(canonicalAsStock.length);
+    for (let i = 0; i < canonicalAsStock.length; i++) {
+      out[i] = canonicalAsStock[i] ^ xorBytes[i];
+    }
+    cachedCanonicalRs5_0848 = withRecalculatedTrailerCrc32(out);
+  }
+  return new Uint8Array(cachedCanonicalRs5_0848);
+}
+
+/**
+ * Copies curve14/curve10 records, gains, and return tables for one mode; when `resampleC10Speed`
+ * is true (Current DS mode onto an 0853 host), resamples curve10 onto the target's speed grid.
+ */
+function copyFullModeWithAxes(
+  targetBytes: Uint8Array,
+  donorBytes: Uint8Array,
+  mode: DriveSelectMode,
+  resampleC10Speed = false,
+): Uint8Array {
+  const out = new Uint8Array(targetBytes);
+  const c14Spec = B9_8W0909144_PROFILE.layers.curve14;
+  for (let band = 0; band < c14Spec.speedBands; band++) {
+    const off = c14Spec.tableOffset + (band * c14Spec.modeCount + mode) * c14Spec.strideBytes;
+    out.set(donorBytes.subarray(off, off + c14Spec.strideBytes), off);
+  }
+  out[c14Spec.gainByteOffset + mode] = donorBytes[c14Spec.gainByteOffset + mode];
+
+  const c10Spec = B9_8W0909144_PROFILE.layers.curve10;
+  if (!resampleC10Speed) {
+    for (let band = 0; band < c10Spec.speedBands; band++) {
+      const off = c10Spec.tableOffset + (band * c10Spec.modeCount + mode) * c10Spec.strideBytes;
+      out.set(donorBytes.subarray(off, off + c10Spec.strideBytes), off);
+    }
+  } else {
+    const donorSpds = Array.from(
+      { length: c10Spec.speedBands },
+      (_, b) => readU16LE(donorBytes, c10Spec.tableOffset - 16 + b * 2) / 64,
+    );
+    const targetSpds = Array.from(
+      { length: c10Spec.speedBands },
+      (_, b) => readU16LE(targetBytes, c10Spec.tableOffset - 16 + b * 2) / 64,
+    );
+    for (let band = 0; band < c10Spec.speedBands; band++) {
+      const tSpd = targetSpds[band];
+      let loB = 0;
+      let hiB = c10Spec.speedBands - 1;
+      for (let b = 0; b < c10Spec.speedBands; b++) {
+        if (donorSpds[b] <= tSpd) loB = b;
+        if (donorSpds[b] >= tSpd) {
+          hiB = b;
+          break;
+        }
+      }
+      const loOff = c10Spec.tableOffset + (loB * c10Spec.modeCount + mode) * c10Spec.strideBytes;
+      const hiOff = c10Spec.tableOffset + (hiB * c10Spec.modeCount + mode) * c10Spec.strideBytes;
+      const dstOff = c10Spec.tableOffset + (band * c10Spec.modeCount + mode) * c10Spec.strideBytes;
+      const span = donorSpds[hiB] - donorSpds[loB];
+      const frac = span > 0 ? (tSpd - donorSpds[loB]) / span : 0;
+
+      // Copy X breakpoints from bracketing donor band (same above band 0; interpolate Y across speed)
+      const refOff = frac < 0.5 ? loOff : hiOff;
+      out.set(donorBytes.subarray(refOff, refOff + 2 + c10Spec.pointCount * 2), dstOff);
+      const loX = Array.from({ length: c10Spec.pointCount }, (_, p) => readU16LE(donorBytes, loOff + 2 + p * 2));
+      const loY = Array.from({ length: c10Spec.pointCount }, (_, p) => readU16LE(donorBytes, loOff + 2 + c10Spec.pointCount * 2 + p * 2));
+      const hiX = Array.from({ length: c10Spec.pointCount }, (_, p) => readU16LE(donorBytes, hiOff + 2 + p * 2));
+      const hiY = Array.from({ length: c10Spec.pointCount }, (_, p) => readU16LE(donorBytes, hiOff + 2 + c10Spec.pointCount * 2 + p * 2));
+      for (let p = 0; p < c10Spec.pointCount; p++) {
+        const xVal = readU16LE(out, dstOff + 2 + p * 2);
+        const y0 = interpPiecewiseLinear(loX, loY, xVal);
+        const y1 = loB === hiB ? y0 : interpPiecewiseLinear(hiX, hiY, xVal);
+        writeU16LE(out, dstOff + 2 + c10Spec.pointCount * 2 + p * 2, Math.round(y0 + (y1 - y0) * frac));
+      }
+    }
+  }
+  out[c10Spec.gainByteOffset + mode] = donorBytes[c10Spec.gainByteOffset + mode];
+
+  const attOff = CHASSIS_OFFSETS.returnAttackModeStart + mode * 2;
+  const strOff = CHASSIS_OFFSETS.returnStrengthModeStart + mode * 2;
+  const curveOff = CHASSIS_OFFSETS.returnModeCurveStart + mode * 0x2c;
+  out.set(donorBytes.subarray(attOff, attOff + 2), attOff);
+  out.set(donorBytes.subarray(strOff, strOff + 2), strOff);
+  out.set(donorBytes.subarray(curveOff, curveOff + 0x2c), curveOff);
+  return withRecalculatedTrailerCrc32(out);
+}
 
 export interface PresetDonors {
   asStock7102: Uint8Array;
@@ -572,8 +658,7 @@ export function applyPresetRecipe(
 
   if (recipe === 'as_4_5_stock') {
     for (const m of modes) {
-      next = copyModeFromDonor(next, asStockRef, m, m, 'both');
-      next = resetModeReturnFromBase(next, asStockRef, m);
+      next = copyFullModeWithAxes(next, asStockRef, m);
     }
     if (scope === 'all_modes') {
       next = resetChassisFeelFromBase(next, asStockRef);
@@ -582,31 +667,12 @@ export function applyPresetRecipe(
   }
 
   if (recipe === 'rs_stock') {
+    const rs5Bytes = getCanonicalRs5_0848();
     if (scope === 'all_modes') {
-      next = applyRs5FactoryChassis(next);
+      return rs5Bytes;
     }
     for (const m of modes) {
-      next = copyModeFromDonor(next, asStockRef, m, m, 'both');
-      next = applyTorqueSpeedMatrix(
-        next,
-        asStockRef,
-        'curve14',
-        m,
-        RS_STOCK_SPEC.c14Bands,
-        RS_STOCK_SPEC.c14TorqueCols,
-      );
-      next = applyTorqueSpeedMatrix(
-        next,
-        asStockRef,
-        'curve10',
-        m,
-        RS_STOCK_SPEC.c10Bands,
-        RS_STOCK_SPEC.c10VelCols,
-      );
-      next = writeModeGain(next, 'curve14', m, 128);
-      next = writeModeGain(next, 'curve10', m, 128);
-      next = applyModeReturnAxis(next, m, 'returnStrength', 100);
-      next = applyModeReturnAxis(next, m, 'returnAttack', 100);
+      next = copyFullModeWithAxes(next, rs5Bytes, m, true);
     }
     return next;
   }
@@ -624,6 +690,7 @@ export function applyPresetRecipe(
   const effectiveModes: DriveSelectMode[] = recipe === 'split_ds' ? [0, 1, 2] : modes;
   for (const m of effectiveModes) {
     // Restore clean host X/Y coordinates & speed axes from asStockRef so prior RS overlays don't linger
+    next = copyFullModeWithAxes(next, asStockRef, m);
     next = copyModeFromDonor(next, asStockRef, m, m, 'both');
     const mc = cal.perMode(m);
     next = applyTorqueSpeedMatrix(

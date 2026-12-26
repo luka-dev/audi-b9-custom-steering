@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
   RotateCcw,
   Undo2,
   Redo2,
+  Upload,
   ShieldAlert,
   ShieldCheck,
   Gauge,
@@ -37,6 +38,7 @@ interface HeaderBarProps {
   onUndo: () => void;
   onRedo: () => void;
   onResetAll: () => void;
+  onImportZip: (file: File) => void;
 }
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
@@ -57,7 +59,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onUndo,
   onRedo,
   onResetAll,
+  onImportZip,
 }) => {
+  const zipInputRef = useRef<HTMLInputElement | null>(null);
 
   const asilBadgeClass =
     asilWarning.severity === 'ok'
@@ -242,6 +246,27 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           >
             <RotateCcw className="h-3.5 w-3.5" />
             {uiMode === 'pro' ? `Reset (${changedBytesCount}B)` : 'Reset'}
+          </button>
+
+          <input
+            ref={zipInputRef}
+            type="file"
+            accept=".zip,application/zip"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) onImportZip(file);
+              e.target.value = '';
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => zipInputRef.current?.click()}
+            title="Restore all steering settings from an ODIS .zip package"
+            className="inline-flex items-center gap-1 rounded-lg border border-sky-500/35 bg-sky-500/10 px-2 py-1 text-xs font-medium text-sky-200 transition-colors hover:bg-sky-500/20"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            Import .zip
           </button>
         </div>
       </div>

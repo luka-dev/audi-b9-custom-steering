@@ -1,6 +1,50 @@
+import { unzlibSync } from 'fflate';
+import { MASTER_BASE_7102_ZLIB_B64, OEM_XOR_RS5_0848_ZLIB_B64 } from '../assets/stock/stockPackages';
+import { B9_8W0909144_PROFILE } from './catalog/b9_8w0909144';
 import { readChassisFeel } from './chassisFeel';
-import { readF32LE, readU16LE, withRecalculatedTrailerCrc32, writeU16LE } from './crc32';
+import {
+  base64ToBytes,
+  interpPiecewiseLinear,
+  readF32LE,
+  readU16LE,
+  withRecalculatedTrailerCrc32,
+  writeU16LE,
+} from './crc32';
+import { hydrateAsStockFromBoilerplate } from './presets';
 import { DRIVE_SELECT_LABELS, type AsilSafetyWarning, type CurveLayerId, type DriveSelectMode, type Parsed7102 } from './types';
+
+let cachedCanonicalRs5Bytes: Uint8Array | null = null;
+
+function getCanonicalRs5BytesForSafety(): Uint8Array {
+  if (!cachedCanonicalRs5Bytes) {
+    const base = hydrateAsStockFromBoilerplate(
+      unzlibSync(base64ToBytes(MASTER_BASE_7102_ZLIB_B64)),
+    );
+    const xor = unzlibSync(base64ToBytes(OEM_XOR_RS5_0848_ZLIB_B64));
+    const out = new Uint8Array(base.length);
+    for (let i = 0; i < base.length; i++) out[i] = base[i] ^ xor[i];
+    cachedCanonicalRs5Bytes = out;
+  }
+  return cachedCanonicalRs5Bytes;
+}
+
+function matchesFactoryRs5Row(
+  edited: Parsed7102,
+  _stock: Parsed7102,
+  layer: CurveLayerId,
+  band: number,
+  mode: DriveSelectMode,
+): boolean {
+  // Unity gain required: gain bumps over RS5 rows must still be evaluated as delta
+  if (edited.modeGains[layer][mode] !== 128) return false;
+  const rs5 = getCanonicalRs5BytesForSafety();
+  const spec = B9_8W0909144_PROFILE.layers[layer];
+  const off = spec.tableOffset + (band * spec.modeCount + mode) * spec.strideBytes;
+  for (let i = 0; i < spec.strideBytes; i++) {
+    if (edited.bytes[off + i] !== rs5[off + i]) return false;
+  }
+  return true;
+}
 
 /**
  * Hardware-verified safety corridors for Audi B9 ZF EPS (8W0909144 J/0411 & 7102 TOEM).
@@ -174,6 +218,7 @@ export function evaluateDetailedSafety(
   let maxDeltaPct = 0;
   let maxCellQ10 = 0;
   let hasZeroPointViolation = false;
+  let hasNonMonotonicViolation = false;
   let hasBand0C10Violation = false;
   let hasSpeedCeilingViolation = false;
   let hasHardCellClampViolation = false;
@@ -231,12 +276,22 @@ export function evaluateDetailedSafety(
       }
     }
 
+    const isFactoryRs5Row = matchesFactoryRs5Row(
+      edited,
+      stock,
+      'curve14',
+      rowE.speedBand,
+      rowE.mode,
+    );
     for (let i = 0; i < rowE.y.length; i++) {
+      if (i + 1 < rowE.y.length && (rowE.y[i + 1] < rowE.y[i] || rowE.x[i + 1] < rowE.x[i])) {
+        hasNonMonotonicViolation = true;
+      }
       if (rowE.y[i] > SAFE_LIMITS.curve14.hardClampQ10) {
         hasHardCellClampViolation = true;
       }
       if (rowE.y[i] > maxCellQ10) maxCellQ10 = rowE.y[i];
-      if (rowS.y[i] > 50) {
+      if (!isFactoryRs5Row && rowS.y[i] > 50) {
         const pct = Math.abs(((rowE.y[i] - rowS.y[i]) / rowS.y[i]) * 100);
         if (pct > maxDeltaPct) maxDeltaPct = pct;
       }
@@ -249,12 +304,19 @@ export function evaluateDetailedSafety(
     if (rowE.speedBand === 0 && rowE.y.some((v) => v > 0)) {
       hasBand0C10Violation = true;
     }
+    const isFactoryRs5Row = matchesFactoryRs5Row(
+      edited,
+      stock,
+      'curve10',
+      rowE.speedBand,
+      rowE.mode,
+    );
     for (let i = 0; i < rowE.y.length; i++) {
       if (rowE.y[i] > SAFE_LIMITS.curve10.hardMaxQ10) {
         hasHardCellClampViolation = true;
       }
       if (rowE.y[i] > maxCellQ10) maxCellQ10 = rowE.y[i];
-      if (rowS.y[i] > 50) {
+      if (!isFactoryRs5Row && rowS.y[i] > 50) {
         const pct = Math.abs(((rowE.y[i] - rowS.y[i]) / rowS.y[i]) * 100);
         if (pct > maxDeltaPct) maxDeltaPct = pct;
       }
@@ -277,6 +339,16 @@ export function evaluateDetailedSafety(
       title: 'Non-zero assist at center point (X0) in curve14',
       details:
         'All OEM B9 datasets keep point X0 at 0 Nm assist. A non-zero value can cause center pull or steering wheel buzz.',
+    });
+  }
+
+  if (hasNonMonotonicViolation) {
+    violations.push({
+      severity: 'danger',
+      code: 'c14_non_monotonic',
+      title: 'Non-monotonic curve14 X or Y table (sub_40516 -> DTC 0x3998)',
+      details:
+        'Firmware ASIL monitor sub_40516 requires strictly non-decreasing X and Y breakpoints across every curve14 row.',
     });
   }
 
@@ -495,10 +567,23 @@ export function applyParkingAndHighwayWeight(
     let baseSum = 0;
     for (let band = fromBand; band <= toBand; band++) {
       const ro = c14Offset + (band * 3 + m) * stride;
+      const curX: number[] = [];
+      const baseX: number[] = [];
+      const baseY: number[] = [];
+      let sameX = true;
+      for (let p = 0; p < 14; p++) {
+        const cx = readU16LE(currentBytes, ro + 2 + p * 2);
+        const bx = readU16LE(baseStockBytes, ro + 2 + p * 2);
+        const by = readU16LE(baseStockBytes, ro + 2 + 28 + p * 2);
+        curX.push(cx);
+        baseX.push(bx);
+        baseY.push(by);
+        if (cx !== bx) sameX = false;
+      }
       for (let p = 2; p < 14; p++) {
         const yOff = ro + 2 + 28 + p * 2;
-        curSum += currentBytes[yOff] | (currentBytes[yOff + 1] << 8);
-        baseSum += baseStockBytes[yOff] | (baseStockBytes[yOff + 1] << 8);
+        curSum += readU16LE(currentBytes, yOff);
+        baseSum += sameX ? baseY[p] : interpPiecewiseLinear(baseX, baseY, curX[p]);
       }
     }
     return baseSum > 0 ? curSum / baseSum : 1;
@@ -517,7 +602,7 @@ export function applyParkingAndHighwayWeight(
   for (let m = 0; m < 3; m++) {
     if (mode !== 'all' && m !== mode) continue;
     const dm = m as DriveSelectMode;
-    // Preserve untouched axis exact ratio so dragging one slider never drifts or clamps the other
+    // Preserve untouched axis exact ratio & skip untouched endpoint bands byte-for-byte
     const pF = changedAxis === 'hwy' ? measureRatio(dm, 0, 0) : 1 + safeParkPct / 100;
     const hF = changedAxis === 'park' ? measureRatio(dm, 5, 7) : 1 + safeHwyPct / 100;
     const bandFactors = [
@@ -532,6 +617,8 @@ export function applyParkingAndHighwayWeight(
     ];
 
     for (let band = 0; band < 8; band++) {
+      if (changedAxis === 'park' && band >= 5) continue;
+      if (changedAxis === 'hwy' && band <= 0) continue;
       const targetF = bandFactors[band];
       const ro = c14Offset + (band * 3 + m) * stride;
       const curBandRatio = measureRatio(dm, band, band);

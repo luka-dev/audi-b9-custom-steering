@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { interpPiecewiseLinear } from '../core/crc32';
 import { clampSafeCurveCell } from '../core/safetyLimits';
 import type { CurveLayerId, CurveRow } from '../core/types';
 
@@ -26,6 +27,7 @@ const CellDraftInput: React.FC<CellDraftInputProps> = ({
   onCommit,
 }) => {
   const [draft, setDraft] = useState<string>(String(val));
+  const committedByEnterRef = React.useRef<boolean>(false);
   useEffect(() => {
     setDraft(String(val));
   }, [val]);
@@ -36,7 +38,11 @@ const CellDraftInput: React.FC<CellDraftInputProps> = ({
       setDraft(String(val));
       return;
     }
-    onCommit(parsed);
+    const clamped = Math.max(0, Math.min(hardMaxY, parsed));
+    setDraft(String(clamped));
+    if (clamped !== val) {
+      onCommit(clamped);
+    }
   };
 
   return (
@@ -48,11 +54,21 @@ const CellDraftInput: React.FC<CellDraftInputProps> = ({
       disabled={disabled}
       title={title}
       value={draft}
-      onFocus={onFocus}
+      onFocus={() => {
+        committedByEnterRef.current = false;
+        onFocus();
+      }}
       onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
+      onBlur={() => {
+        if (committedByEnterRef.current) {
+          committedByEnterRef.current = false;
+          return;
+        }
+        commit();
+      }}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {
+          committedByEnterRef.current = true;
           commit();
           e.currentTarget.blur();
         }
@@ -64,6 +80,7 @@ const CellDraftInput: React.FC<CellDraftInputProps> = ({
 
 interface MatrixEditorProps {
   layerId?: CurveLayerId;
+  modeGainValue?: number;
   editedRows: CurveRow[];
   stockRows: CurveRow[];
   selectedBand: number;
@@ -77,6 +94,7 @@ interface MatrixEditorProps {
 
 export const MatrixEditor: React.FC<MatrixEditorProps> = ({
   layerId = 'curve14',
+  modeGainValue = 128,
   editedRows,
   stockRows,
   selectedBand,
@@ -98,13 +116,18 @@ export const MatrixEditor: React.FC<MatrixEditorProps> = ({
             ↓ Speed ({layerId === 'curve14' ? '0..250' : '0..220'} km/h)
           </span>
           <span className="rounded bg-zinc-800/80 px-1.5 py-0.5 text-zinc-200">
-            {layerId === 'curve14' ? '→ Torque on Wheel (Nm)' : '→ Steering Rate (X)'}
+            {layerId === 'curve14' ? '→ Torque on Wheel (Nm)' : '→ Steering Angle (0.1°)'}
           </span>
           <span>
             {layerId === 'curve14'
-              ? 'Cells: Motor Assist (1024 = 1.00 Nm, higher = lighter)'
-              : 'Cells: Velocity Loop Output (Q10 · 0 km/h locked at 0)'}
+              ? 'Cells: Motor Assist (1024 = 1.00 Nm, higher = lighter) · Color = % change vs stock'
+              : 'Cells: Active Return Target Rate (Q10 · 0 km/h locked at 0) · Color = % change vs stock'}
           </span>
+          {modeGainValue !== 128 && (
+            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+              ECU Gain: ×{(modeGainValue / 128).toFixed(2)} (applied in chart &amp; rack)
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-1.5">
           <span className="text-zinc-500">Selected band ({editedRows[selectedBand]?.speedKmh} km/h):</span>
@@ -205,13 +228,11 @@ export const MatrixEditor: React.FC<MatrixEditorProps> = ({
                   {row.y.map((val, pIdx) => {
                     const baseVal = stockRow.y[pIdx];
                     const delta = val - baseVal;
-                    const ratio = Math.min(1, val / Math.max(1, hardMaxY * 0.72));
-                    const heatRgb =
-                      ratio < 0.35
-                        ? `rgba(234, 179, 8, ${(0.08 + ratio * 0.4).toFixed(3)})`
-                        : ratio < 0.7
-                          ? `rgba(132, 204, 22, ${(0.1 + (ratio - 0.35) * 0.45).toFixed(3)})`
-                          : `rgba(56, 189, 248, ${(0.14 + (ratio - 0.7) * 0.55).toFixed(3)})`;
+                    const relShift =
+                      baseVal > 0
+                        ? Math.abs(delta) / baseVal
+                        : Math.abs(delta) / Math.max(1, hardMaxY * 0.25);
+                    const deltaAlpha = (0.07 + Math.min(1, relShift / 0.35) * 0.38).toFixed(3);
 
                     let ringClass = 'border-transparent focus:border-amber-400';
                     let textClass = 'text-zinc-100';
@@ -229,13 +250,11 @@ export const MatrixEditor: React.FC<MatrixEditorProps> = ({
                           className="rounded px-0.5 py-0.5"
                           style={{
                             backgroundColor:
-                              delta !== 0
-                                ? delta > 0
-                                  ? 'rgba(16, 185, 129, 0.14)'
-                                  : 'rgba(245, 158, 11, 0.14)'
-                                : val === 0
-                                  ? 'transparent'
-                                  : heatRgb,
+                              delta === 0
+                                ? 'transparent'
+                                : delta > 0
+                                  ? `rgba(16, 185, 129, ${deltaAlpha})`
+                                  : `rgba(245, 158, 11, ${deltaAlpha})`,
                           }}
                         >
                           <CellDraftInput
@@ -251,7 +270,11 @@ export const MatrixEditor: React.FC<MatrixEditorProps> = ({
                                 ? 'Locked at 0 to prevent center pull'
                                 : layerId === 'curve10' && band === 0
                                   ? 'Locked at 0 km/h to prevent idle shudder'
-                                  : undefined
+                                  : modeGainValue !== 128
+                                    ? layerId === 'curve14'
+                                      ? `ECU X×${(modeGainValue / 128).toFixed(2)}: ${Math.round(interpPiecewiseLinear(row.x, row.y, row.x[pIdx] * (modeGainValue / 128)))} Q10`
+                                      : `Effective (×${(modeGainValue / 128).toFixed(2)}): ${Math.round((val * modeGainValue) / 128)}`
+                                    : undefined
                             }
                             ringClass={ringClass}
                             textClass={textClass}

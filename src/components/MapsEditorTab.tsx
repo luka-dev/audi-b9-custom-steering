@@ -1,14 +1,21 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Copy, Sliders, Sparkles } from 'lucide-react';
 import { B9_8W0909144_PROFILE } from '../core/catalog/b9_8w0909144';
+import {
+  getOemReferenceParsed,
+  OEM_REFERENCE_LIST,
+  type OemReferenceId,
+} from '../core/oemReferences';
 import { SAFE_LIMITS } from '../core/safetyLimits';
 import {
   DRIVE_SELECT_LABELS,
   type CurveLayerId,
   type CurveRow,
   type DriveSelectMode,
+  type Parsed7102,
 } from '../core/types';
 import { CurveChart } from './CurveChart';
+import { FixedCompareMatrix } from './FixedCompareMatrix';
 import { MatrixEditor } from './MatrixEditor';
 
 interface MapsEditorTabProps {
@@ -17,6 +24,8 @@ interface MapsEditorTabProps {
   selectedBand: number;
   showDelta: boolean;
   modeGainValue: number;
+  parsedCurrent: Parsed7102;
+  compareRefId: OemReferenceId;
   modeEditedRows: CurveRow[];
   modeStockRows: CurveRow[];
   onChangeLayer: (layer: CurveLayerId) => void;
@@ -27,7 +36,6 @@ interface MapsEditorTabProps {
   onResetBand: (band: number) => void;
   onApplyPresetScale: (factor: number, scope: 'current_mode' | 'all_modes') => void;
   onApplyProgressiveCurve: (factors: number[], scope: 'current_mode' | 'all_modes') => void;
-  onCopyDonorLayer: (donorId: string, donorMode: DriveSelectMode) => void;
   onChangeModeGain: (gain: number) => void;
   onCopyCurrentModeToOther: (targetMode: DriveSelectMode) => void;
 }
@@ -38,6 +46,8 @@ export const MapsEditorTab: React.FC<MapsEditorTabProps> = ({
   selectedBand,
   showDelta,
   modeGainValue,
+  parsedCurrent,
+  compareRefId,
   modeEditedRows,
   modeStockRows,
   onChangeLayer,
@@ -48,12 +58,12 @@ export const MapsEditorTab: React.FC<MapsEditorTabProps> = ({
   onResetBand,
   onApplyPresetScale,
   onApplyProgressiveCurve,
-  onCopyDonorLayer,
   onChangeModeGain,
   onCopyCurrentModeToOther,
 }) => {
   const [scalePct, setScalePct] = useState<number>(-10);
   const [scope, setScope] = useState<'current_mode' | 'all_modes'>('current_mode');
+  const [tableView, setTableView] = useState<'native' | 'fixed'>('native');
   const [gainDraft, setGainDraft] = useState<string>(String(modeGainValue));
 
   useEffect(() => {
@@ -79,6 +89,27 @@ export const MapsEditorTab: React.FC<MapsEditorTabProps> = ({
   const layerSpec = B9_8W0909144_PROFILE.layers[activeLayer];
   const editedChartRow = modeEditedRows[selectedBand] ?? modeEditedRows[0];
   const stockChartRow = modeStockRows[selectedBand] ?? modeStockRows[0];
+
+  const refMeta = useMemo(
+    () => OEM_REFERENCE_LIST.find((r) => r.id === compareRefId) ?? OEM_REFERENCE_LIST[0],
+    [compareRefId],
+  );
+  const refParsed = useMemo(() => getOemReferenceParsed(compareRefId), [compareRefId]);
+  const refChartRow = useMemo(() => {
+    if (compareRefId === 'a5_0853') return stockChartRow;
+    const rows = (activeLayer === 'curve14' ? refParsed.curve14 : refParsed.curve10).filter(
+      (r) => r.mode === activeMode,
+    );
+    return rows.reduce(
+      (best, r) =>
+        Math.abs(r.speedKmh - editedChartRow.speedKmh) <
+        Math.abs(best.speedKmh - editedChartRow.speedKmh)
+          ? r
+          : best,
+      rows[0],
+    );
+  }, [compareRefId, stockChartRow, refParsed, activeLayer, activeMode, editedChartRow.speedKmh]);
+  const refModeGain = refParsed.modeGains[activeLayer][activeMode];
 
   const gainOutOfGreen =
     modeGainValue < SAFE_LIMITS.modeGain.recommendedRange[0] ||
@@ -207,7 +238,7 @@ export const MapsEditorTab: React.FC<MapsEditorTabProps> = ({
               onChange={(e) => onToggleDelta(e.target.checked)}
               className="accent-amber-400"
             />
-            % vs Stock
+            Δ vs Stock
           </label>
         </div>
       </div>
@@ -251,51 +282,74 @@ export const MapsEditorTab: React.FC<MapsEditorTabProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-zinc-500">
-            {activeLayer === 'curve14' ? 'Load Stock Weight:' : 'Load Stock Fluidity:'}
-          </span>
-          <button
-            type="button"
-            onClick={() => onCopyDonorLayer('a5_0853', activeMode)}
-            className="rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 text-zinc-200 hover:border-emerald-500/60"
-          >
-            A4 / S4 / A5 / S5 Stock
-          </button>
-          <button
-            type="button"
-            onClick={() => onCopyDonorLayer('rs_spec', activeMode)}
-            className="rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 text-zinc-200 hover:border-amber-500/60"
-          >
-            RS4 / RS5 Spec ({DRIVE_SELECT_LABELS[activeMode]})
-          </button>
+          <div className="flex rounded border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]">
+            <button
+              type="button"
+              onClick={() => setTableView('native')}
+              className={`rounded px-2 py-0.5 ${
+                tableView === 'native' ? 'bg-amber-500 font-semibold text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              Native Edit (1:1)
+            </button>
+            <button
+              type="button"
+              onClick={() => setTableView('fixed')}
+              className={`rounded px-2 py-0.5 ${
+                tableView === 'fixed' ? 'bg-sky-500 font-semibold text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              Fixed Compare (km/h×X)
+            </button>
+          </div>
         </div>
       </div>
 
       <CurveChart
         editedRow={editedChartRow}
-        stockRow={stockChartRow}
+        stockRow={refChartRow}
+        refLabel={
+          refChartRow.speedKmh !== editedChartRow.speedKmh
+            ? `${refMeta.shortLabel} (${refChartRow.speedKmh} km/h)`
+            : refMeta.shortLabel
+        }
+        editedModeGain={modeGainValue}
+        stockModeGain={refModeGain}
         maxRecommendedY={layerSpec.maxRecommendedY}
         layerLabel={
           activeLayer === 'curve14'
             ? 'Main Steering Weight (curve14)'
-            : 'On-Center & Fluidity (curve10)'
+            : 'Active Return Rate (curve10)'
         }
         modeLabel={DRIVE_SELECT_LABELS[activeMode]}
         layerId={activeLayer}
       />
 
-      <MatrixEditor
-        layerId={activeLayer}
-        editedRows={modeEditedRows}
-        stockRows={modeStockRows}
-        selectedBand={selectedBand}
-        showDelta={showDelta}
-        hardMaxY={layerSpec.hardMaxY}
-        onSelectBand={onSelectBand}
-        onCellChange={onCellChange}
-        onScaleBand={onScaleBand}
-        onResetBand={onResetBand}
-      />
+      {tableView === 'native' ? (
+        <MatrixEditor
+          layerId={activeLayer}
+          modeGainValue={modeGainValue}
+          editedRows={modeEditedRows}
+          stockRows={modeStockRows}
+          selectedBand={selectedBand}
+          showDelta={showDelta}
+          hardMaxY={layerSpec.hardMaxY}
+          onSelectBand={onSelectBand}
+          onCellChange={onCellChange}
+          onScaleBand={onScaleBand}
+          onResetBand={onResetBand}
+        />
+      ) : (
+        <FixedCompareMatrix
+          layerId={activeLayer}
+          activeMode={activeMode}
+          parsedCurrent={parsedCurrent}
+          compareRefId={compareRefId}
+          selectedBand={selectedBand}
+          showDelta={showDelta}
+          onSelectBand={onSelectBand}
+        />
+      )}
     </div>
   );
 };

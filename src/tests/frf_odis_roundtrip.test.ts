@@ -8,6 +8,7 @@ import { parseOdisPackageZip } from '../core/odisPackage';
 import { parseOdx, patchOdxPayload } from '../core/odx';
 import {
   exportEditedArtifact,
+  importOdisZipProfile,
   importUserFile,
   loadStockWorkspace,
 } from '../core/packageService';
@@ -92,6 +93,24 @@ describe('Master ZDC ODX / FRF & ODIS ZIP round-trips', () => {
         expect(parsed7101.payload).toEqual(new Uint8Array(readFileSync(rs57101BinPath)));
       }
     }
+  });
+
+  it('restores custom 7102 profile and detects chassis target from ODIS .zip only', () => {
+    const ws = loadStockWorkspace('a5_0853');
+    const edited = scaleLayerMode(ws.baseBlock7102, 'curve14', 2, 0.85);
+
+    const stdZip = exportEditedArtifact(ws, edited, 'odis_zip', 'saved_nonrs5', 'standard');
+    const restoredStd = importOdisZipProfile(stdZip.fileName, stdZip.bytes);
+    expect(restoredStd.block7102Bytes).toEqual(edited);
+    expect(restoredStd.detectedChassisTarget).toBe('standard');
+
+    const rs5Zip = exportEditedArtifact(ws, edited, 'odis_zip', 'saved_rs5', 'rs5');
+    const restoredRs5 = importOdisZipProfile(rs5Zip.fileName, rs5Zip.bytes);
+    expect(restoredRs5.block7102Bytes).toEqual(edited);
+    expect(restoredRs5.detectedChassisTarget).toBe('rs5');
+
+    expect(() => importOdisZipProfile('custom.frf', stdZip.bytes)).toThrow(/\.zip/i);
+    expect(() => importOdisZipProfile('custom.odx', stdZip.bytes)).toThrow(/\.zip/i);
   });
 
   it.skipIf(!existsSync(s4ZipPath))(

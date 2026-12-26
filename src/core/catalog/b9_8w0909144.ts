@@ -35,9 +35,9 @@ export const B9_8W0909144_PROFILE: PlatformProfile = {
     },
     curve10: {
       id: 'curve10',
-      name: 'On-Center & Fluidity (curve10)',
+      name: 'Active Return Rate (curve10)',
       subtitle:
-        'Micro-angle & turn-in speed response across 8 speeds (0..220 km/h) × 3 Drive Select modes (0 km/h = 0)',
+        'Active return target rate vs steering angle (|0.1°|) across 8 speeds (0..220 km/h) × 3 Drive Select modes (0 km/h = 0)',
       tableOffset: 0x0690,
       strideBytes: 0x2c,
       pointCount: 10,
