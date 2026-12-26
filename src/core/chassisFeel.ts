@@ -26,7 +26,14 @@ export const CHASSIS_OFFSETS = {
   returnR2End: 0x0b67,
   returnModeCurveStart: 0x0b68, // 3x cnt=10 tables (stride 0x2C: 0x0B68 C, 0x0B94 A, 0x0BC0 D -> ptr 0x0550)
   returnModeCurveEnd: 0x0beb,
+  returnAngleDecayModeStart: 0x0bec, // 3x cnt=15 tables (stride 0x40: 0x0BEC C, 0x0C2C A, 0x0C6C D -> ptr 0x055C)
+  returnAngleDecayModeEnd: 0x0cab,
+  returnDriverTorqueModeStart: 0x0cac, // 3x cnt=15 tables (stride 0x40: 0x0CAC C, 0x0CEC A, 0x0D2C D -> ptr 0x0574)
+  returnDriverTorqueModeEnd: 0x0d6b,
 } as const;
+
+export const MODE_RETURN_EXTENDED_STRIDE = 0x40;
+export const MODE_RETURN_EXTENDED_BYTES = 62; // cnt=15 (2 + 15*2 + 15*2)
 
 export type ChassisAxisId = 'roadFilter' | 'speedDamping' | 'rateDamping' | 'activeReturn';
 export type ModeReturnAxisId = 'returnStrength' | 'returnAttack';
@@ -204,7 +211,11 @@ export function isChassisFeelOffset(offset: number): boolean {
     (offset >= CHASSIS_OFFSETS.dampingT3Start && offset <= CHASSIS_OFFSETS.dampingT3End) ||
     (offset >= CHASSIS_OFFSETS.dampingT4Start && offset <= CHASSIS_OFFSETS.dampingT4End) ||
     (offset >= CHASSIS_OFFSETS.returnR2Start && offset <= CHASSIS_OFFSETS.returnR2End) ||
-    (offset >= CHASSIS_OFFSETS.returnModeCurveStart && offset <= CHASSIS_OFFSETS.returnModeCurveEnd)
+    (offset >= CHASSIS_OFFSETS.returnModeCurveStart && offset <= CHASSIS_OFFSETS.returnModeCurveEnd) ||
+    (offset >= CHASSIS_OFFSETS.returnAngleDecayModeStart &&
+      offset <= CHASSIS_OFFSETS.returnAngleDecayModeEnd) ||
+    (offset >= CHASSIS_OFFSETS.returnDriverTorqueModeStart &&
+      offset <= CHASSIS_OFFSETS.returnDriverTorqueModeEnd)
   );
 }
 
@@ -500,6 +511,15 @@ function copyModeReturnBytes(
       writeU16LE(out, dstCrv + 2 + MODE_RETURN_CURVE_LEN * 2 + p * 2, val);
     }
   }
+
+  // Also transfer sub_3E428 per-mode return angle decay (0x055C) & cornering driver-torque gate (0x0574)
+  const dstAng = CHASSIS_OFFSETS.returnAngleDecayModeStart + targetMode * MODE_RETURN_EXTENDED_STRIDE;
+  const srcAng = CHASSIS_OFFSETS.returnAngleDecayModeStart + sourceMode * MODE_RETURN_EXTENDED_STRIDE;
+  out.set(donorBytes.subarray(srcAng, srcAng + MODE_RETURN_EXTENDED_BYTES), dstAng);
+
+  const dstDrv = CHASSIS_OFFSETS.returnDriverTorqueModeStart + targetMode * MODE_RETURN_EXTENDED_STRIDE;
+  const srcDrv = CHASSIS_OFFSETS.returnDriverTorqueModeStart + sourceMode * MODE_RETURN_EXTENDED_STRIDE;
+  out.set(donorBytes.subarray(srcDrv, srcDrv + MODE_RETURN_EXTENDED_BYTES), dstDrv);
 }
 
 /** Copies per-mode sub_3E428 attack, strength, and 10-pt curve from another Drive Select slot. */
@@ -536,6 +556,8 @@ export function resetChassisFeelFromBase(rawBytes: Uint8Array, baseBlock7102: Ui
     [CHASSIS_OFFSETS.dampingT4Start, CHASSIS_OFFSETS.dampingT4End],
     [CHASSIS_OFFSETS.returnR2Start, CHASSIS_OFFSETS.returnR2End],
     [CHASSIS_OFFSETS.returnModeCurveStart, CHASSIS_OFFSETS.returnModeCurveEnd],
+    [CHASSIS_OFFSETS.returnAngleDecayModeStart, CHASSIS_OFFSETS.returnAngleDecayModeEnd],
+    [CHASSIS_OFFSETS.returnDriverTorqueModeStart, CHASSIS_OFFSETS.returnDriverTorqueModeEnd],
   ];
   for (const [start, end] of ranges) {
     out.set(baseBlock7102.subarray(start, end + 1), start);

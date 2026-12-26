@@ -185,7 +185,9 @@ export function sampleLayerAtSpeedAndInputs(
       ? readSub3F2D0SpeedScalar(parsed.bytes, clampedSpeed)
       : 1;
   // Firmware J0411:
-  // - curve14 (sub_3EDCC): 0x02CE modeGain scales X input torsion torque BEFORE lookup; speedScalar scales Y after
+  // - curve14 (sub_3EDCC): 0x02CE modeGain scales X input torsion torque BEFORE lookup;
+  //   at warm operating temp (>=+20..23°C), sub_3F2D0's 0x0DD8=0 & 0x0DB4=1024 => Y scalar = 1.0x
+  //   (0x0DE4 applySpeedScalar only applies during <20°C cold-grease compensation)
   // - curve10 (sub_3E428): 0x02CB modeGain scales Y target return rate AFTER angle lookup
   const effectiveScale = layerId === 'curve14' ? speedScalar : gainScale;
 

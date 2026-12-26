@@ -113,7 +113,7 @@ export const DiffSafetyTab: React.FC<DiffSafetyTabProps> = ({
         <div className="mb-2 text-xs font-semibold text-zinc-200">
           Speed-Band Headroom vs ASIL-D{' '}
           <span className="font-mono text-amber-300">7102[0x03CC]</span>{' '}
-          <span className="font-normal text-zinc-500">(including ModeGain &amp; sub_3F2D0 scalar)</span>
+          <span className="font-normal text-zinc-500">(warm ≥23 °C · ModeGain sensitivity)</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full border-collapse font-mono text-[11px]">

@@ -69,27 +69,21 @@ function buildFeelVerdict(
 ): FeelVerdict {
   const parkC = sampleLayerAtSpeedAndInputs(parsedCur, 'curve14', mode, 0, [1024, 1536, 2048], {
     applyModeGain: true,
-    applySpeedScalar: true,
   }).values;
   const parkR = sampleLayerAtSpeedAndInputs(parsedRef, 'curve14', mode, 0, [1024, 1536, 2048], {
     applyModeGain: true,
-    applySpeedScalar: true,
   }).values;
   const midC = sampleLayerAtSpeedAndInputs(parsedCur, 'curve14', mode, 70, [1536, 2560, 4096], {
     applyModeGain: true,
-    applySpeedScalar: true,
   }).values;
   const midR = sampleLayerAtSpeedAndInputs(parsedRef, 'curve14', mode, 70, [1536, 2560, 4096], {
     applyModeGain: true,
-    applySpeedScalar: true,
   }).values;
   const hwyC = sampleLayerAtSpeedAndInputs(parsedCur, 'curve14', mode, 150, [1024, 2048, 3072], {
     applyModeGain: true,
-    applySpeedScalar: true,
   }).values;
   const hwyR = sampleLayerAtSpeedAndInputs(parsedRef, 'curve14', mode, 150, [1024, 2048, 3072], {
     applyModeGain: true,
-    applySpeedScalar: true,
   }).values;
 
   const parkDeltaPct = avgPctDelta(parkC, parkR);
@@ -641,7 +635,6 @@ export const LiveExplorerCard: React.FC<LiveExplorerCardProps> = ({
     () =>
       sampleLayerAtSpeedAndInputs(parsedCurrent, 'curve14', activeMode, speedKmh, c14Inputs, {
         applyModeGain: true,
-        applySpeedScalar: true,
       }),
     [parsedCurrent, activeMode, speedKmh, c14Inputs],
   );
@@ -649,7 +642,6 @@ export const LiveExplorerCard: React.FC<LiveExplorerCardProps> = ({
     () =>
       sampleLayerAtSpeedAndInputs(refParsed, 'curve14', activeMode, speedKmh, c14Inputs, {
         applyModeGain: true,
-        applySpeedScalar: true,
       }),
     [refParsed, activeMode, speedKmh, c14Inputs],
   );
@@ -659,7 +651,6 @@ export const LiveExplorerCard: React.FC<LiveExplorerCardProps> = ({
         (spd) =>
           sampleLayerAtSpeedAndInputs(parsedCurrent, 'curve14', activeMode, spd, c14Inputs, {
             applyModeGain: true,
-            applySpeedScalar: true,
           }).values,
       ),
     [parsedCurrent, activeMode, c14Inputs],
@@ -892,7 +883,7 @@ export const LiveExplorerCard: React.FC<LiveExplorerCardProps> = ({
         )}
         <MiniDualCurvePlot
           title="curve14 · Assist"
-          subtitle="×gain ×spd"
+          subtitle="warm · ×gain"
           xInputs={c14Inputs}
           curValues={c14Cur.values}
           refValues={c14Ref.values}

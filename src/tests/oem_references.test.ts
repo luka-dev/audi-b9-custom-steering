@@ -58,10 +58,22 @@ describe('OEM References & Fixed-Coordinate Sampler', () => {
 
     const res300 = sampleLayerAtSpeedAndInputs(my24, 'curve14', 2, 300, [1024, 2048], {
       applyModeGain: true,
-      applySpeedScalar: true,
     });
     expect(res300.maxStoredSpeedKmh).toBe(300);
     expect(res300.outOfDomain).toEqual([false, false]);
+
+    // Warm operating temp (>=23°C): 0x0DD8=0 and 0x0DB4=1024 -> full 5632 Q10 (5.50 Nm) standstill assist
+    const warmPark = sampleLayerAtSpeedAndInputs(a5, 'curve14', 2, 0, [4096], {
+      applyModeGain: true,
+    });
+    expect(warmPark.values[0]).toBe(5632);
+
+    // Cold grease opt-in (<20°C sub_3F2D0 0x0DE4 @ 0 km/h = ~0.68x attenuation before cold boost 0x0DB4)
+    const coldParkScalar = sampleLayerAtSpeedAndInputs(a5, 'curve14', 2, 0, [4096], {
+      applyModeGain: true,
+      applySpeedScalar: true,
+    });
+    expect(coldParkScalar.values[0]).toBeLessThan(4000);
 
     const cA5 = readChassisSnapshot(a5, 2);
     const cRs5 = readChassisSnapshot(rs5, 2);

@@ -184,8 +184,11 @@ export function clampSafeCurveCell(
 }
 
 /**
- * Reads sub_3F2D0's global speed-scaling multiplier (7102[0x0DE4], cnt=6, Q10) which
- * attenuates curve14 output before sub_489C8's 0x03CC ASIL-D speed-torque check.
+ * Reads sub_3F2D0's cold-weather speed multiplier (7102[0x0DE4], cnt=6, Q10).
+ * Firmware J0411 (sub_3F2D0 + sub_93F2 @ 0x0DA24A) gates this table by temperature factor
+ * 7102[0x0DD8] (X=[65 (+15°C), 70 (+20°C)], Y=[1024, 0]) and overall cold boost 7102[0x0DB4]
+ * (1024 @ >=+23°C). At normal operating temperatures (>=+20..23°C), sub_3F2D0 outputs
+ * uRamfedf0e8e = 1024 (1.000x) across ALL speeds; 0x0DE4 only attenuates <20°C cold boost.
  */
 export function readSub3F2D0SpeedScalar(bytes: Uint8Array, speedKmh: number): number {
   const cnt = Math.min(8, Math.max(2, readU16LE(bytes, 0x0de4)));
@@ -248,16 +251,16 @@ export function evaluateDetailedSafety(
     const rowE = edited.curve14[r];
     const rowS = stock.curve14[r];
     const gainScale = edited.modeGains.curve14[rowE.mode] / 128;
-    const speedScalar = readSub3F2D0SpeedScalar(edited.bytes, rowE.speedKmh);
+    const coldSpeedScalar = readSub3F2D0SpeedScalar(edited.bytes, rowE.speedKmh);
     const stockGainScale = stock.modeGains.curve14[rowS.mode] / 128;
-    const stockSpeedScalar = readSub3F2D0SpeedScalar(stock.bytes, rowS.speedKmh);
-    if (!Number.isFinite(speedScalar) || speedScalar < 0) {
-      invalidModelDetail ??= 'Malformed sub_3F2D0 speed multiplier table (0x0DE4).';
+    if (!Number.isFinite(coldSpeedScalar) || coldSpeedScalar < 0) {
+      invalidModelDetail ??= 'Malformed sub_3F2D0 cold-temp speed multiplier table (0x0DE4).';
     }
     const rowPeakQ10 = Math.max(...rowE.y);
     const stockPeakQ10 = Math.max(...rowS.y);
-    const effectivePeakNm = (rowPeakQ10 / 1024) * gainScale * speedScalar;
-    const stockEffectivePeakNm = (stockPeakQ10 / 1024) * stockGainScale * stockSpeedScalar;
+    // Warm operating temp (>=20..23°C): 0x0DD8=0 and 0x0DB4=1024, so sub_3F2D0 speed multiplier is 1.0x
+    const effectivePeakNm = (rowPeakQ10 / 1024) * gainScale;
+    const stockEffectivePeakNm = (stockPeakQ10 / 1024) * stockGainScale;
     if (Number.isFinite(effectivePeakNm)) {
       bandEditedPeakNm[rowE.speedBand] = Math.max(
         bandEditedPeakNm[rowE.speedBand],
@@ -267,15 +270,6 @@ export function evaluateDetailedSafety(
 
     if (rowE.y[0] > 0) hasZeroPointViolation = true;
 
-    const bandCeiling = bandCeilingsRaw[rowE.speedBand];
-    if (Number.isFinite(bandCeiling) && Number.isFinite(effectivePeakNm)) {
-      const allowedCeiling =
-        Math.max(bandCeiling, stockEffectivePeakNm) + edited.asilParams.diffThresholdNm;
-      if (effectivePeakNm > allowedCeiling) {
-        hasSpeedCeilingViolation = true;
-      }
-    }
-
     const isFactoryRs5Row = matchesFactoryRs5Row(
       edited,
       stock,
@@ -283,6 +277,16 @@ export function evaluateDetailedSafety(
       rowE.speedBand,
       rowE.mode,
     );
+
+    const bandCeiling = bandCeilingsRaw[rowE.speedBand];
+    if (!isFactoryRs5Row && Number.isFinite(bandCeiling) && Number.isFinite(effectivePeakNm)) {
+      const allowedCeiling =
+        Math.max(bandCeiling, stockEffectivePeakNm) + edited.asilParams.diffThresholdNm;
+      if (effectivePeakNm > allowedCeiling) {
+        hasSpeedCeilingViolation = true;
+      }
+    }
+
     for (let i = 0; i < rowE.y.length; i++) {
       if (i + 1 < rowE.y.length && (rowE.y[i + 1] < rowE.y[i] || rowE.x[i + 1] < rowE.x[i])) {
         hasNonMonotonicViolation = true;

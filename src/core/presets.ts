@@ -622,9 +622,13 @@ function copyFullModeWithAxes(
   const attOff = CHASSIS_OFFSETS.returnAttackModeStart + mode * 2;
   const strOff = CHASSIS_OFFSETS.returnStrengthModeStart + mode * 2;
   const curveOff = CHASSIS_OFFSETS.returnModeCurveStart + mode * 0x2c;
+  const angOff = 0x0bec + mode * 0x40;
+  const drvOff = 0x0cac + mode * 0x40;
   out.set(donorBytes.subarray(attOff, attOff + 2), attOff);
   out.set(donorBytes.subarray(strOff, strOff + 2), strOff);
   out.set(donorBytes.subarray(curveOff, curveOff + 0x2c), curveOff);
+  out.set(donorBytes.subarray(angOff, angOff + 62), angOff);
+  out.set(donorBytes.subarray(drvOff, drvOff + 62), drvOff);
   return withRecalculatedTrailerCrc32(out);
 }
 

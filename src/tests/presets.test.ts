@@ -184,6 +184,13 @@ describe('OEM & Custom Steering Presets', () => {
     const feel = readChassisFeel(copied);
     expect(feel.modeReturns[1].returnStrengthGain).toBe(feel.modeReturns[2].returnStrengthGain);
     expect(feel.modeReturns[1].returnAttackGain).toBe(feel.modeReturns[2].returnAttackGain);
+    // Verify extended sub_3E428 per-mode tables (0x0BEC & 0x0CAC, stride 0x40, 62B) also copied from slot 2 -> 1
+    expect(copied.slice(0x0bec + 1 * 0x40, 0x0bec + 1 * 0x40 + 62)).toEqual(
+      copied.slice(0x0bec + 2 * 0x40, 0x0bec + 2 * 0x40 + 62),
+    );
+    expect(copied.slice(0x0cac + 1 * 0x40, 0x0cac + 1 * 0x40 + 62)).toEqual(
+      copied.slice(0x0cac + 2 * 0x40, 0x0cac + 2 * 0x40 + 62),
+    );
   });
 
   it('keeps highway bands 5..7 untouched when nudging park weight on RS5 0848 and flags RS modeGain inflation', () => {
@@ -213,6 +220,8 @@ describe('OEM & Custom Steering Presets', () => {
 
     // Inflating modeGain on RS5 0848 (128 -> 148) must NOT be exempted as stock RS5
     const baselineReport = evaluateDetailedSafety(parsedBefore, parsedBase, 2);
+    // Warm operating temp (>=20..23°C): 0 km/h peak equals true 5.50 Nm (not 0x0DE4 0.68x cold-attenuated 3.74 Nm)
+    expect(baselineReport.bandEditedPeakNm[0]).toBeGreaterThanOrEqual(5.4);
     const parsedGainInflated = parse7102(rsResult);
     parsedGainInflated.modeGains.curve14[2] = 148;
     const inflatedReport = evaluateDetailedSafety(parsedGainInflated, parsedBase, 2);

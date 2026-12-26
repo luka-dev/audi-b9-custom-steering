@@ -53,11 +53,9 @@ export const FixedCompareMatrix: React.FC<FixedCompareMatrixProps> = ({
     return speeds.map((spd) => {
       const cur = sampleLayerAtSpeedAndInputs(parsedCurrent, layerId, activeMode, spd, xInputs, {
         applyModeGain: applyScaling,
-        applySpeedScalar: applyScaling,
       });
       const ref = sampleLayerAtSpeedAndInputs(refParsed, layerId, activeMode, spd, xInputs, {
         applyModeGain: applyScaling,
-        applySpeedScalar: applyScaling,
       });
       return { speedKmh: spd, cur, ref };
     });
@@ -104,7 +102,7 @@ export const FixedCompareMatrix: React.FC<FixedCompareMatrixProps> = ({
               onChange={(e) => setApplyScaling(e.target.checked)}
               className="accent-amber-400"
             />
-            {layerId === 'curve14' ? 'Include Gain × SpeedScalar' : 'Include Mode Gain'}
+            Include Mode Gain
           </label>
           {layerId === 'curve14' && compareRefId === 'rs5_0888' && (
             <label className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-zinc-300">
