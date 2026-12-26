@@ -14,6 +14,7 @@ import {
   type ChassisFeelState,
   type DriveSelectMode,
   type ExportFormat,
+  type OdisChassisTarget,
 } from '../core/types';
 import type { UiMode } from './HeaderBar';
 
@@ -57,6 +58,8 @@ interface ExportDockProps {
   safetyReport: DetailedSafetyReport;
   diff: BlockDiffSummary;
   modifiedModes: [boolean, boolean, boolean];
+  chassisTarget: OdisChassisTarget | null;
+  onChangeChassisTarget: (target: OdisChassisTarget) => void;
   onSelectMode: (mode: DriveSelectMode) => void;
   onExport: (format: ExportFormat, customTag: string, allowUnsafe?: boolean) => void;
 }
@@ -70,6 +73,8 @@ export const ExportDock: React.FC<ExportDockProps> = ({
   safetyReport,
   diff,
   modifiedModes,
+  chassisTarget,
+  onChangeChassisTarget,
   onSelectMode,
   onExport,
 }) => {
@@ -327,7 +332,7 @@ export const ExportDock: React.FC<ExportDockProps> = ({
                     : 'text-rose-400'
               }`}
             />
-            {uiMode === 'pro' ? 'Export Master ZDC FRF' : 'Export Master ZDC'}
+            {uiMode === 'pro' ? 'Export ODIS-E Package' : 'Export ODIS-E Package'}
           </span>
           {uiMode === 'pro' && (
             <span className="font-mono text-[11px] text-zinc-400">
@@ -405,6 +410,81 @@ export const ExportDock: React.FC<ExportDockProps> = ({
           )}
         </div>
 
+        {/* Required Hardware Target Selection (RS5 vs Non-RS5 7101) */}
+        <div
+          className={`mb-2.5 rounded-lg border p-2 ${
+            chassisTarget === null
+              ? 'border-amber-500/50 bg-amber-500/10'
+              : 'border-zinc-800 bg-zinc-950/70'
+          }`}
+        >
+          <div className="mb-1.5 flex items-center justify-between text-[11px] font-semibold text-zinc-100">
+            <span>Is this car a REAL Audi RS5?</span>
+            <span className="font-mono text-[10px] text-amber-400">
+              {chassisTarget === null ? 'Required' : chassisTarget === 'rs5' ? '7101: 0888' : '7101: 0842'}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => onChangeChassisTarget('standard')}
+              className={`rounded-md border px-2 py-1.5 text-left transition ${
+                chassisTarget === 'standard'
+                  ? 'border-sky-400 bg-sky-500/20 text-sky-100'
+                  : 'border-zinc-700/80 bg-zinc-900/80 text-zinc-300 hover:border-zinc-600'
+              }`}
+            >
+              <div className="text-[11px] font-semibold">No — Non-RS5</div>
+              <div className="text-[9px] text-zinc-400">A4 / S4 / A5 / S5 / RS4</div>
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeChassisTarget('rs5')}
+              className={`rounded-md border px-2 py-1.5 text-left transition ${
+                chassisTarget === 'rs5'
+                  ? 'border-rose-400 bg-rose-500/20 text-rose-100'
+                  : 'border-zinc-700/80 bg-zinc-900/80 text-zinc-300 hover:border-zinc-600'
+              }`}
+            >
+              <div className="text-[11px] font-semibold">Yes — Real RS5</div>
+              <div className="text-[9px] text-zinc-400">Genuine RS5 (F5 0888)</div>
+            </button>
+          </div>
+          <p className="mt-1.5 text-[10px] leading-snug text-amber-200/90">
+            <strong>Disclaimer:</strong> Genuine RS5 uses distinct <span className="font-mono">7101</span> rack kinematics (<span className="font-mono">0.842×</span> ratio / <span className="font-mono">1342</span>) and steering stops (<span className="font-mono">3950..4400</span>) vs A4/S4/A5/S5/RS4 (<span className="font-mono">1593</span> / <span className="font-mono">4750..5200</span>). Choosing the wrong chassis will miscalibrate steering stops.
+          </p>
+        </div>
+
+        {/* Backup ECU Coding First Disclaimer */}
+        <div className="mb-2.5 rounded-lg border border-rose-500/40 bg-rose-950/30 p-2 text-[10px] text-rose-100">
+          <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-rose-300">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+            Back Up Your ECU Coding First
+          </div>
+          <p className="leading-snug text-rose-200/85">
+            Before running <span className="font-semibold">042 Flashing</span> or <span className="font-semibold">Write data set</span>, save or screenshot your current <span className="font-mono font-semibold">0044</span> Power Steering long coding (hex string) in ODIS-E / VCDS. Flashing can clear or reset coding — if lost, restore your exact original hex bytes in <span className="font-semibold">006 Coding</span>.
+          </p>
+        </div>
+
+        {/* Firmware J 0411 Only Disclaimer + Direct Official Firmware Download */}
+        <div className="mb-2.5 rounded-lg border border-amber-500/40 bg-amber-950/30 p-2 text-[10px] text-amber-100">
+          <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-amber-300">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+            8W0909144J (SW 0411) Firmware Only
+          </div>
+          <p className="leading-snug text-amber-200/85">
+            This ODIS dataset package is strictly for <span className="font-mono font-semibold">8W0909144J (0411)</span>. Earlier software (such as <span className="font-mono">8W0909144G / 0409</span>) will reject X0411 datasets — flash the official OEM firmware via ODIS-E (<em>042 Flashing</em>) first.
+          </p>
+          <a
+            href="./FL_8W0909144J_0411.frf"
+            download="FL_8W0909144J_0411.frf"
+            className="mt-1.5 flex w-full items-center justify-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-amber-200 transition hover:bg-amber-500/25"
+          >
+            <Download className="h-3 w-3 shrink-0" />
+            Download Official FL_8W0909144J_0411.frf (369 KB)
+          </a>
+        </div>
+
         {isDanger && (
           <div className="mb-2.5 rounded-lg border border-rose-500/40 bg-rose-500/10 p-2 text-[11px] text-rose-200">
             <div className="font-semibold">Unsafe configuration — export locked</div>
@@ -422,10 +502,10 @@ export const ExportDock: React.FC<ExportDockProps> = ({
 
         <button
           type="button"
-          disabled={isDanger && !confirmUnsafe}
-          onClick={() => onExport('frf', effectiveTag, isDanger && confirmUnsafe)}
+          disabled={(isDanger && !confirmUnsafe) || chassisTarget === null}
+          onClick={() => onExport('odis_zip', effectiveTag, isDanger && confirmUnsafe)}
           className={`flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold ${
-            isDanger && !confirmUnsafe
+            (isDanger && !confirmUnsafe) || chassisTarget === null
               ? 'cursor-not-allowed bg-zinc-800 text-zinc-500'
               : isDanger
                 ? 'bg-rose-500 text-zinc-950 hover:bg-rose-400'
@@ -433,8 +513,15 @@ export const ExportDock: React.FC<ExportDockProps> = ({
           }`}
         >
           <Download className="h-3.5 w-3.5" />
-          Download Master ZDC (.frf)
+          {chassisTarget === null
+            ? 'Select Non-RS5 or Real RS5 above'
+            : chassisTarget === 'rs5'
+              ? 'Download ODIS Package (.zip · Real RS5)'
+              : 'Download ODIS Package (.zip · Non-RS5)'}
         </button>
+        <p className="mt-1.5 text-center text-[10px] leading-snug text-zinc-500">
+          100% ODIS-E compatible <span className="font-mono">.zip</span> (<span className="font-mono">7101</span> + custom <span className="font-mono">7102</span> + <span className="font-mono">1.xml</span>). Select the <span className="font-mono">.zip</span> directly in ODIS-E → <em>Write data set</em> (do not unzip).
+        </p>
       </div>
     </aside>
   );

@@ -149,8 +149,8 @@ describe('7102 mapCodec, Drive Select, ASIL-D and SW compatibility', () => {
     expect(trackFeel.lpfAsilSyncValid).toBe(true);
     expect(readF32LE(track, 0x009c)).toBeCloseTo(224 / 256, 5);
 
-    const frfArtifact = exportEditedArtifact(a5, track, 'frf', 'track_feel');
-    const reimported = importUserFile(frfArtifact.fileName, frfArtifact.bytes, 'a5_0853');
+    const zipArtifact = exportEditedArtifact(a5, track, 'odis_zip', 'track_feel');
+    const reimported = importUserFile(zipArtifact.fileName, zipArtifact.bytes, 'a5_0853');
     expect(readChassisFeel(reimported.baseBlock7102).masterScore).toBe(100);
 
     // Individual axis tweak + factory RS5 chassis + reset to Master stock

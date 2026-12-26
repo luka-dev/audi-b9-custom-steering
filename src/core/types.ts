@@ -129,4 +129,6 @@ export interface BlockDiffSummary {
   otherOffsets: number[];
 }
 
-export type ExportFormat = 'odis_zip' | 'frf' | 'odx' | 'bin';
+export type ExportFormat = 'odis_zip';
+
+export type OdisChassisTarget = 'standard' | 'rs5';

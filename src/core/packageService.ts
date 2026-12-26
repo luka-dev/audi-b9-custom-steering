@@ -3,20 +3,34 @@ import {
   MASTER_BASE_7102_ZLIB_B64,
   MASTER_ODX_TEMPLATE_ZLIB_B64,
   MASTER_PROFILE,
+  ODIS_PKG_RS5_0888_ZLIB_B64,
+  ODIS_PKG_STANDARD_0842_ZLIB_B64,
 } from '../assets/stock/stockPackages';
 import {
   base64ToBytes,
   withRecalculatedTrailerCrc32,
 } from './crc32';
-import { packOdxToFrf, unpackFrfToOdx } from './frf';
+import { unpackFrfToOdx } from './frf';
 import { parse7102 } from './mapCodec';
 import { buildOdisPackageZip, parseOdisPackageZip, type UnpackedOdisPackage } from './odisPackage';
 import { parseOdx, patchOdxPayload } from './odx';
 import { hydrateAsStockFromBoilerplate } from './presets';
-import type { ExportFormat } from './types';
+import type { ExportFormat, OdisChassisTarget } from './types';
 
 let cachedMasterBlank7102: Uint8Array | null = null;
 let cachedMasterOdxTemplate: string | null = null;
+const cachedOdisTemplates: Partial<Record<OdisChassisTarget, UnpackedOdisPackage>> = {};
+
+/** Returns a built-in 100%-ODIS-compatible ZIP template (7101 + XML + 7102 shell) per hardware target. */
+export function getMasterOdisPackage(chassis: OdisChassisTarget): UnpackedOdisPackage {
+  const existing = cachedOdisTemplates[chassis];
+  if (existing) return existing;
+  const b64 = chassis === 'rs5' ? ODIS_PKG_RS5_0888_ZLIB_B64 : ODIS_PKG_STANDARD_0842_ZLIB_B64;
+  const zipBytes = unzlibSync(base64ToBytes(b64));
+  const parsed = parseOdisPackageZip(zipBytes);
+  cachedOdisTemplates[chassis] = parsed;
+  return parsed;
+}
 
 /** Returns the raw blank 7102 ZDC boilerplate (curve14 and curve10 Y cells zeroed). */
 export function getBlankMasterBase7102(): Uint8Array {
@@ -151,45 +165,26 @@ export function importUserFile(
 export function exportEditedArtifact(
   workspace: LoadedWorkspace,
   editedBytes: Uint8Array,
-  format: ExportFormat,
+  _format: ExportFormat = 'odis_zip',
   customTag = 'custom',
+  chassisTarget: OdisChassisTarget = 'standard',
 ): { fileName: string; bytes: Uint8Array; mimeType: string } {
   const safeBytes = withRecalculatedTrailerCrc32(editedBytes);
   const tag = customTag.replace(/[^a-zA-Z0-9_-]/g, '_') || 'custom';
 
-  if (format === 'bin') {
-    return {
-      fileName: `B9_EPS_7102_${workspace.variantId}_${tag}.bin`,
-      bytes: safeBytes,
-      mimeType: 'application/octet-stream',
-    };
-  }
-
-  const patchedOdx = patchOdxPayload(workspace.odxTemplate, safeBytes);
-  if (format === 'odx') {
-    return {
-      fileName: `B9_EPS_7102_${workspace.variantId}_${tag}.odx`,
-      bytes: Uint8Array.from(patchedOdx, (c) => c.charCodeAt(0) & 0xff),
-      mimeType: 'application/xml',
-    };
-  }
-
-  if (format === 'frf') {
-    const frfBytes = packOdxToFrf(workspace.odxFileName, patchedOdx);
-    const prefix = workspace.variantId === 'custom_import' ? 'B9_CUSTOM_7102' : 'B9_MASTER_ZDC_7102';
-    return {
-      fileName: `${prefix}_${tag}.frf`,
-      bytes: frfBytes,
-      mimeType: 'application/octet-stream',
-    };
-  }
-
-  if (!workspace.odisPackage) {
-    throw new Error('ODIS ZIP template missing for this workspace');
-  }
-  const zipBytes = buildOdisPackageZip(workspace.odisPackage, safeBytes);
+  const odisPkg =
+    workspace.variantId === 'custom_import' && workspace.odisPackage
+      ? workspace.odisPackage
+      : getMasterOdisPackage(chassisTarget);
+  const zipBytes = buildOdisPackageZip(odisPkg, safeBytes);
+  const chassisSlug =
+    workspace.variantId === 'custom_import' && workspace.odisPackage
+      ? workspace.variantId
+      : chassisTarget === 'rs5'
+        ? 'RS5_0888'
+        : 'NonRS5_0842';
   return {
-    fileName: `ODIS_44_B9_EPS_${workspace.variantId}_${tag}.zip`,
+    fileName: `ODIS_44_B9_EPS_${chassisSlug}_${tag}.zip`,
     bytes: zipBytes,
     mimeType: 'application/zip',
   };

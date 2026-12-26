@@ -40,6 +40,7 @@ import {
   type CurveLayerId,
   type DriveSelectMode,
   type ExportFormat,
+  type OdisChassisTarget,
 } from './core/types';
 import { DiffSafetyTab } from './components/DiffSafetyTab';
 import { ExportDock } from './components/ExportDock';
@@ -102,6 +103,7 @@ export function App() {
   const [cockpitScope, setCockpitScope] = useState<'current_mode' | 'all_modes'>('current_mode');
   const [selectedBand, setSelectedBand] = useState<number>(2); // ~40 km/h
   const [showDelta, setShowDelta] = useState<boolean>(true);
+  const [chassisTarget, setChassisTarget] = useState<OdisChassisTarget | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const lastCoalesceRef = useRef<{ key: string; at: number } | null>(null);
 
@@ -372,13 +374,27 @@ export function App() {
     }
   };
 
-  const handleExport = (format: ExportFormat, customTag: string, allowUnsafe = false) => {
+  const handleExport = (
+    format: ExportFormat,
+    customTag: string,
+    allowUnsafe = false,
+  ) => {
     try {
+      if (!chassisTarget) {
+        setErrorMsg('Please select whether this car is a Real RS5 or Non-RS5 (A4/S4/A5/S5/RS4) before downloading.');
+        return;
+      }
       if (safetyReport.overall.severity === 'danger' && !allowUnsafe) {
         setErrorMsg('Unsafe calibration detected (danger). Resolve highlighted issues or explicitly confirm override in Export.');
         return;
       }
-      const artifact = exportEditedArtifact(workspace, currentBytes, format, customTag);
+      const artifact = exportEditedArtifact(
+        workspace,
+        currentBytes,
+        format,
+        customTag,
+        chassisTarget,
+      );
       downloadBytes(artifact.fileName, artifact.bytes, artifact.mimeType);
       setErrorMsg(null);
     } catch (e) {
@@ -604,6 +620,8 @@ export function App() {
           safetyReport={safetyReport}
           diff={diff}
           modifiedModes={modifiedModes}
+          chassisTarget={chassisTarget}
+          onChangeChassisTarget={setChassisTarget}
           onSelectMode={setActiveMode}
           onExport={handleExport}
         />
