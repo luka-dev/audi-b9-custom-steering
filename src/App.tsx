@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { B9_8W0909144_PROFILE } from './core/catalog/b9_8w0909144';
 import {
   applyChassisFeelAxis,
@@ -7,6 +7,8 @@ import {
   CHASSIS_OFFSETS,
   copyModeReturnSlot,
   readChassisFeel,
+  resetChassisFeelFromBase,
+  resetModeReturnFromBase,
   type ChassisAxisId,
   type ModeReturnAxisId,
 } from './core/chassisFeel';
@@ -26,6 +28,7 @@ import { applyPresetRecipe, type QuickRecipeId } from './core/presets';
 import {
   applyParkingAndHighwayWeight,
   evaluateDetailedSafety,
+  type DetailedSafetyReport,
 } from './core/safetyLimits';
 import {
   applyProgressiveSpeedCurve,
@@ -33,6 +36,7 @@ import {
   scaleLayerMode,
 } from './core/transforms';
 import {
+  DRIVE_SELECT_LABELS,
   type CurveLayerId,
   type DriveSelectMode,
   type ExportFormat,
@@ -56,13 +60,18 @@ function downloadBytes(fileName: string, bytes: Uint8Array, mimeType: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export type SlotPresetTag = QuickRecipeId | 'custom';
+export type PresetsByMode = [SlotPresetTag, SlotPresetTag, SlotPresetTag];
+
 interface HistoryEntry {
   bytes: Uint8Array;
   refStock: Uint8Array;
-  presetId: QuickRecipeId | null;
+  presetsByMode: PresetsByMode;
 }
 
 const MAX_HISTORY_ENTRIES = 120;
+
+const STOCK_SLOTS: PresetsByMode = ['as_4_5_stock', 'as_4_5_stock', 'as_4_5_stock'];
 
 export function App() {
   const [workspace] = useState<LoadedWorkspace>(() => {
@@ -76,7 +85,13 @@ export function App() {
     entries: HistoryEntry[];
     idx: number;
   }>(() => ({
-    entries: [{ bytes: workspace.baseBlock7102, refStock: workspace.baseBlock7102, presetId: 'as_4_5_stock' }],
+    entries: [
+      {
+        bytes: workspace.baseBlock7102,
+        refStock: workspace.baseBlock7102,
+        presetsByMode: [...STOCK_SLOTS],
+      },
+    ],
     idx: 0,
   }));
 
@@ -93,14 +108,18 @@ export function App() {
   const currentEntry = historyState.entries[historyState.idx];
   const currentBytes = currentEntry.bytes;
   const currentRefStock = currentEntry.refStock;
-  const activePresetId = currentEntry.presetId;
+  const presetsByMode = currentEntry.presetsByMode;
+  const activePresetId =
+    presetsByMode[activeMode] === 'custom' ? null : (presetsByMode[activeMode] as QuickRecipeId);
 
   const commitBytes = useCallback(
     (
       nextBytes: Uint8Array,
       options?: {
         refStock?: Uint8Array;
-        presetId?: QuickRecipeId | null;
+        presetsByMode?: PresetsByMode;
+        markMode?: DriveSelectMode | 'all' | 'none';
+        slotTag?: SlotPresetTag;
         coalesceKey?: string;
       },
     ) => {
@@ -116,10 +135,23 @@ export function App() {
 
       setHistoryState((prev) => {
         const cur = prev.entries[prev.idx];
+        let nextSlots: PresetsByMode = options?.presetsByMode
+          ? ([...options.presetsByMode] as PresetsByMode)
+          : ([...cur.presetsByMode] as PresetsByMode);
+        if (!options?.presetsByMode && options?.markMode !== 'none') {
+          const tag = options?.slotTag ?? 'custom';
+          if (options?.markMode === 'all') {
+            nextSlots = [tag, tag, tag];
+          } else if (options?.markMode !== undefined) {
+            nextSlots[options.markMode] = tag;
+          } else {
+            nextSlots[activeMode] = tag;
+          }
+        }
         const nextEntry: HistoryEntry = {
           bytes: nextBytes,
           refStock: options?.refStock ?? cur.refStock,
-          presetId: options?.presetId !== undefined ? options.presetId : null,
+          presetsByMode: nextSlots,
         };
         if (shouldCoalesce && prev.idx === prev.entries.length - 1 && prev.idx > 0) {
           const updated = prev.entries.slice(0, prev.idx).concat(nextEntry);
@@ -133,16 +165,76 @@ export function App() {
       });
       setErrorMsg(null);
     },
-    [],
+    [activeMode],
   );
+
+  // Keyboard shortcuts: 1/2/3 for Drive Select, Cmd/Ctrl+Z (+Shift) for Undo/Redo
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          setHistoryState((prev) => ({
+            ...prev,
+            idx: Math.min(prev.entries.length - 1, prev.idx + 1),
+          }));
+        } else {
+          setHistoryState((prev) => ({ ...prev, idx: Math.max(0, prev.idx - 1) }));
+        }
+        setErrorMsg(null);
+        return;
+      }
+      if (!e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (e.key === '1') setActiveMode(0);
+        else if (e.key === '2') setActiveMode(1);
+        else if (e.key === '3') setActiveMode(2);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const parsedCurrent = useMemo(() => parse7102(currentBytes), [currentBytes]);
   const parsedStock = useMemo(() => parse7102(currentRefStock), [currentRefStock]);
 
-  const safetyReport = useMemo(
-    () => evaluateDetailedSafety(parsedCurrent, parsedStock, activeMode),
-    [parsedCurrent, parsedStock, activeMode],
+  const modeReports = useMemo<[DetailedSafetyReport, DetailedSafetyReport, DetailedSafetyReport]>(
+    () => [
+      evaluateDetailedSafety(parsedCurrent, parsedStock, 0),
+      evaluateDetailedSafety(parsedCurrent, parsedStock, 1),
+      evaluateDetailedSafety(parsedCurrent, parsedStock, 2),
+    ],
+    [parsedCurrent, parsedStock],
   );
+
+  // Worst severity across all 3 Drive Select slots so exporting is never blind to another DS danger
+  const safetyReport = useMemo<DetailedSafetyReport>(() => {
+    const rank = { ok: 0, warn: 1, danger: 2 } as const;
+    const activeRep = modeReports[activeMode];
+    let worstMode: DriveSelectMode = activeMode;
+    for (const m of [0, 1, 2] as DriveSelectMode[]) {
+      if (rank[modeReports[m].overall.severity] > rank[modeReports[worstMode].overall.severity]) {
+        worstMode = m;
+      }
+    }
+    if (worstMode === activeMode) return activeRep;
+    const worstRep = modeReports[worstMode];
+    return {
+      ...activeRep,
+      violations: worstRep.violations.map((v) => ({
+        ...v,
+        title: `[${DRIVE_SELECT_LABELS[worstMode]}] ${v.title}`,
+      })),
+      overall: {
+        ...worstRep.overall,
+        message: `[${DRIVE_SELECT_LABELS[worstMode]}] ${worstRep.overall.message}`,
+      },
+    };
+  }, [modeReports, activeMode]);
 
   const diff = useMemo(
     () => diffBlocks7102(currentBytes, currentRefStock),
@@ -239,30 +331,42 @@ export function App() {
       if (recipe === 'as_4_5_stock' && scope === 'all_modes') {
         commitBytes(new Uint8Array(workspace.baseBlock7102), {
           refStock: workspace.baseBlock7102,
-          presetId: 'as_4_5_stock',
+          presetsByMode: [...STOCK_SLOTS],
         });
         return;
       }
       if (recipe === 'oem_stock') {
         commitBytes(new Uint8Array(currentRefStock), {
           refStock: currentRefStock,
-          presetId: activePresetId,
+          presetsByMode: [...STOCK_SLOTS],
         });
         return;
       }
 
-      const startBytes = scope === 'all_modes' ? workspace.baseBlock7102 : currentBytes;
+      const effectiveScope = recipe === 'split_ds' ? 'all_modes' : scope;
+      const startBytes = effectiveScope === 'all_modes' ? workspace.baseBlock7102 : currentBytes;
       const next = applyPresetRecipe(
         startBytes,
         workspace.baseBlock7102,
         recipe,
         activeMode,
-        scope,
+        effectiveScope,
         {
           asStock7102: workspace.baseBlock7102,
         },
       );
-      commitBytes(next, { refStock: workspace.baseBlock7102, presetId: recipe });
+      if (effectiveScope === 'all_modes') {
+        commitBytes(next, {
+          refStock: workspace.baseBlock7102,
+          presetsByMode: [recipe, recipe, recipe],
+        });
+      } else {
+        commitBytes(next, {
+          refStock: workspace.baseBlock7102,
+          markMode: activeMode,
+          slotTag: recipe,
+        });
+      }
     } catch (e) {
       setErrorMsg(e instanceof Error ? e.message : String(e));
     }
@@ -320,7 +424,7 @@ export function App() {
         onResetAll={() =>
           commitBytes(new Uint8Array(currentRefStock), {
             refStock: currentRefStock,
-            presetId: activePresetId,
+            presetsByMode: [...STOCK_SLOTS],
           })
         }
       />
@@ -367,11 +471,13 @@ export function App() {
               }
               onChangeMasterChassis={(score) =>
                 commitBytes(applyMasterChassisFeel(currentBytes, score), {
+                  markMode: 'none',
                   coalesceKey: 'master_chassis',
                 })
               }
               onChangeChassisAxis={(axis: ChassisAxisId, score: number) =>
                 commitBytes(applyChassisFeelAxis(currentBytes, axis, score), {
+                  markMode: 'none',
                   coalesceKey: `chassis_${axis}`,
                 })
               }
@@ -393,8 +499,30 @@ export function App() {
                   sourceMode,
                   'both',
                 );
-                commitBytes(copyModeReturnSlot(withMaps, activeMode, sourceMode));
+                commitBytes(copyModeReturnSlot(withMaps, activeMode, sourceMode), {
+                  markMode: activeMode,
+                  slotTag: presetsByMode[sourceMode],
+                });
               }}
+              onResetWeightMode={() =>
+                commitBytes(
+                  copyModeFromDonor(
+                    currentBytes,
+                    currentRefStock,
+                    activeMode,
+                    activeMode,
+                    'curve14',
+                  ),
+                )
+              }
+              onResetChassisGlobal={() =>
+                commitBytes(resetChassisFeelFromBase(currentBytes, currentRefStock), {
+                  markMode: 'none',
+                })
+              }
+              onResetReturnMode={() =>
+                commitBytes(resetModeReturnFromBase(currentBytes, currentRefStock, activeMode))
+              }
               onApplyQuickRecipe={handleApplyQuickRecipe}
             />
           )}
@@ -450,6 +578,7 @@ export function App() {
                     activeMode,
                     activeLayer,
                   ),
+                  { markMode: targetMode, slotTag: 'custom' },
                 )
               }
             />
@@ -469,10 +598,13 @@ export function App() {
         <ExportDock
           uiMode={uiMode}
           activeMode={activeMode}
+          presetsByMode={presetsByMode}
+          modeReports={modeReports}
           chassisFeel={chassisFeel}
           safetyReport={safetyReport}
           diff={diff}
           modifiedModes={modifiedModes}
+          onSelectMode={setActiveMode}
           onExport={handleExport}
         />
       </main>

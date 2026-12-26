@@ -66,36 +66,37 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
         : 'border-rose-500/50 bg-rose-500/15 text-rose-300';
 
-  const simpleSafetyText =
+  const shortSafetyText =
     asilWarning.severity === 'ok'
-      ? 'Safe — ready to flash'
+      ? 'Safe'
       : asilWarning.severity === 'warn'
-        ? 'High adjustment — verify after flash'
-        : 'Unsafe boost delta — reduce slider';
+        ? 'Warn'
+        : 'Danger';
 
   return (
     <header className="sticky top-0 z-30 border-b border-zinc-800 bg-zinc-950/95 px-4 py-2 backdrop-blur">
       <div className="mx-auto flex max-w-[1640px] flex-wrap items-center justify-between gap-2">
         {/* Brand + Master ZDC Badge */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div>
-            <div className="flex items-center gap-1.5">
-              <span className="text-sm font-bold tracking-tight text-zinc-100">
-                Audi B9 EPS Studio
-              </span>
-              <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-400">
-                Master ZDC FRF
-              </span>
-            </div>
-            {uiMode === 'pro' && (
-              <div className="text-[10px] text-zinc-500">
-                {sourceLabel} · CRC32{' '}
-                <span className={trailerCrcValid ? 'font-mono text-emerald-400' : 'font-mono text-rose-400'}>
-                  0x{formatHex32(trailerCrc)}
-                </span>
-              </div>
-            )}
-          </div>
+        <div className="flex items-center gap-2">
+          <span className="text-sm font-bold tracking-tight text-zinc-100">
+            Audi B9 EPS Studio
+          </span>
+          <span
+            className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-400"
+            title={`${sourceLabel} · A4 / S4 / A5 / S5 / RS4 / RS5 · SW 0410 / 0411`}
+          >
+            B9 · 0410/0411
+          </span>
+          {uiMode === 'pro' && (
+            <span
+              className={`hidden font-mono text-[10px] sm:inline ${
+                trailerCrcValid ? 'text-emerald-400' : 'text-rose-400'
+              }`}
+              title={sourceLabel}
+            >
+              CRC 0x{formatHex32(trailerCrc)}
+            </span>
+          )}
         </div>
 
         {/* Center: Simple/Pro Switch + Optional Pro Tabs + Drive Select */}
@@ -169,9 +170,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             </nav>
           )}
 
-          {/* Drive Select Switcher with modified indicator dots */}
+          {/* Drive Select Switcher with hotkeys (1/2/3) & modified dots */}
           <div className="inline-flex items-center rounded-lg border border-amber-500/30 bg-zinc-900 p-0.5 text-xs">
-            <span className="px-1.5 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+            <span className="hidden px-1.5 text-[10px] font-medium uppercase tracking-wider text-zinc-500 sm:inline">
               Drive Select
             </span>
             {([0, 1, 2] as DriveSelectMode[]).map((m) => (
@@ -179,6 +180,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 key={m}
                 type="button"
                 onClick={() => onChangeMode(m)}
+                title={`${DRIVE_SELECT_LABELS[m]} (shortcut: ${m + 1})`}
                 className={`relative inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition-colors ${
                   activeMode === m
                     ? 'bg-amber-500 text-zinc-950'
@@ -199,13 +201,25 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </div>
         </div>
 
-        {/* History + Reset */}
-        <div className="flex items-center gap-1">
+        {/* Status Pill + History + Reset */}
+        <div className="flex items-center gap-1.5">
+          <div
+            title={asilWarning.message}
+            className={`hidden items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium md:inline-flex ${asilBadgeClass}`}
+          >
+            {asilWarning.severity === 'ok' ? (
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+            ) : (
+              <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+            )}
+            <span>{shortSafetyText}</span>
+          </div>
+
           <button
             type="button"
             disabled={!canUndo}
             onClick={onUndo}
-            title="Undo"
+            title="Undo (Ctrl/Cmd+Z)"
             className="inline-flex items-center rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-300 disabled:opacity-35 hover:bg-zinc-800"
           >
             <Undo2 className="h-3.5 w-3.5" />
@@ -214,7 +228,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             type="button"
             disabled={!canRedo}
             onClick={onRedo}
-            title="Redo"
+            title="Redo (Ctrl/Cmd+Shift+Z)"
             className="inline-flex items-center rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-300 disabled:opacity-35 hover:bg-zinc-800"
           >
             <Redo2 className="h-3.5 w-3.5" />
@@ -223,27 +237,12 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             type="button"
             disabled={changedBytesCount === 0}
             onClick={onResetAll}
+            title="Reset entire ZDC back to OEM baseline"
             className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-300 disabled:opacity-40 hover:border-rose-500/40 hover:text-rose-300"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             {uiMode === 'pro' ? `Reset (${changedBytesCount}B)` : 'Reset'}
           </button>
-        </div>
-      </div>
-
-      {/* Compact Safety & Target Strip */}
-      <div className="mx-auto mt-1.5 flex max-w-[1640px] flex-wrap items-center gap-2 text-xs">
-        <span className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] text-zinc-300">
-          Audi B9 A4 / S4 / A5 / S5 / RS4 / RS5 · 0410 / 0411
-        </span>
-
-        <div className={`ml-auto flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] ${asilBadgeClass}`}>
-          {asilWarning.severity === 'ok' ? (
-            <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-          ) : (
-            <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-          )}
-          <span>{uiMode === 'pro' ? asilWarning.message : simpleSafetyText}</span>
         </div>
       </div>
     </header>

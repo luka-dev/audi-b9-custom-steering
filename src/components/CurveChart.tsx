@@ -21,11 +21,11 @@ export const CurveChart: React.FC<CurveChartProps> = ({
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
   const width = 760;
-  const height = 220;
+  const height = 232;
   const padL = 52;
   const padR = 20;
-  const padT = 18;
-  const padB = 34;
+  const padT = 24;
+  const padB = 46;
   const plotW = width - padL - padR;
   const plotH = height - padT - padB;
 
@@ -84,7 +84,27 @@ export const CurveChart: React.FC<CurveChartProps> = ({
       </div>
 
       <div className="relative">
-        <svg viewBox={`0 0 ${width} ${height}`} className="h-52 w-full overflow-visible select-none">
+        <svg viewBox={`0 0 ${width} ${height}`} className="h-56 w-full overflow-visible select-none">
+          {/* Top axis title row (strictly above plot area so curve lines never collide) */}
+          <text
+            x={padL}
+            y={12}
+            textAnchor="start"
+            className="fill-zinc-400 font-mono text-[10px]"
+          >
+            {layerId === 'curve14'
+              ? '↑ Y: Motor Assist Output (Q10 · 1024 = 1.00 Nm)'
+              : '↑ Y: Velocity Loop Output (Q10)'}
+          </text>
+          <text
+            x={width - padR}
+            y={12}
+            textAnchor="end"
+            className="fill-emerald-500/80 font-mono text-[9px]"
+          >
+            Recommended ceiling: {maxRecommendedY}
+          </text>
+
           {yTicks.map((yt) => {
             const sy = padT + plotH - (yt / maxY) * plotH;
             return (
@@ -125,7 +145,7 @@ export const CurveChart: React.FC<CurveChartProps> = ({
             <text
               key={`xt-${i}`}
               x={pt.sx}
-              y={height - 10}
+              y={height - 25}
               textAnchor="middle"
               className="fill-zinc-500 font-mono text-[9px]"
             >
@@ -133,16 +153,16 @@ export const CurveChart: React.FC<CurveChartProps> = ({
             </text>
           ))}
 
-          {/* X-axis torsion label above axis line to avoid colliding with last X tick */}
+          {/* X-axis label centered cleanly below X tick numbers */}
           <text
-            x={width - padR}
-            y={padT + 10}
-            textAnchor="end"
-            className="fill-zinc-500 font-mono text-[9px]"
+            x={padL + plotW / 2}
+            y={height - 6}
+            textAnchor="middle"
+            className="fill-zinc-400 font-mono text-[10px]"
           >
             {layerId === 'curve14'
-              ? `Steering Input: Torsion Bar Torque (max ${maxX})`
-              : `Steering Rate Input: Velocity Target Axis (max ${maxX})`}
+              ? `X → Driver Torsion-Bar Torque (0..${maxX} Q10 = 0..${(maxX / 1024).toFixed(2)} Nm @ ${editedRow.speedKmh} km/h)`
+              : `X → Steering Rate / Demand Input (0..${maxX} @ ${editedRow.speedKmh} km/h)`}
           </text>
 
           {/* Stock curve */}

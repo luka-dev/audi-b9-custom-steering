@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Sparkles, Globe, SlidersHorizontal, ChevronDown, ChevronUp, Copy } from 'lucide-react';
+import { Sparkles, Globe, SlidersHorizontal, ChevronDown, ChevronUp, Copy, RotateCcw } from 'lucide-react';
 import type { ChassisAxisId, ModeReturnAxisId } from '../core/chassisFeel';
 import {
   CUSTOM_PRESET_LIST,
@@ -62,6 +62,9 @@ interface FeelCockpitTabProps {
   onChangeModeAxis: (axis: ModeReturnAxisId, score: number) => void;
   onChangeModeCombinedReturn: (score: number) => void;
   onCopyFromDsMode: (sourceMode: DriveSelectMode) => void;
+  onResetWeightMode: () => void;
+  onResetChassisGlobal: () => void;
+  onResetReturnMode: () => void;
   onApplyQuickRecipe: (recipe: QuickRecipeId, scope: 'current_mode' | 'all_modes') => void;
 }
 
@@ -80,6 +83,9 @@ export const FeelCockpitTab: React.FC<FeelCockpitTabProps> = ({
   onChangeModeAxis,
   onChangeModeCombinedReturn,
   onCopyFromDsMode,
+  onResetWeightMode,
+  onResetChassisGlobal,
+  onResetReturnMode,
   onApplyQuickRecipe,
 }) => {
   const [showFineSimple, setShowFineSimple] = useState<boolean>(false);
@@ -129,11 +135,11 @@ export const FeelCockpitTab: React.FC<FeelCockpitTabProps> = ({
   const showDetailedAxes = uiMode === 'pro' || showFineSimple;
 
   return (
-    <div className="grid grid-cols-1 gap-3 xl:grid-cols-[300px_1fr]">
-      {/* Left: Unified Steering Presets (OEM Stock + Custom Profiles) */}
-      <div className="flex flex-col gap-3">
-        <div className="rounded-xl border border-zinc-800 bg-zinc-900/75 p-3">
-          <div className="mb-2.5 space-y-2">
+    <div className="grid grid-cols-1 gap-3 xl:grid-cols-[310px_1fr]">
+      {/* Left: Sticky 1-Screen Steering Presets Sidebar */}
+      <div className="xl:sticky xl:top-[64px] xl:self-start">
+        <div className="flex flex-col rounded-xl border border-zinc-800 bg-zinc-900/75 p-3 xl:max-h-[calc(100vh-84px)]">
+          <div className="mb-2 shrink-0 space-y-2">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-200">
               <Sparkles className="h-3.5 w-3.5 text-amber-400" />
               <span>Steering Presets</span>
@@ -185,17 +191,17 @@ export const FeelCockpitTab: React.FC<FeelCockpitTabProps> = ({
             </div>
           </div>
 
-          <div className="space-y-1.5">
+          <div className="space-y-1.5 xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:pr-1">
             <button
               type="button"
               onClick={() => onApplyQuickRecipe('as_4_5_stock', scope)}
-              className={`w-full rounded-lg border border-l-2 border-l-emerald-400 p-2 text-left transition ${
+              className={`w-full rounded-lg border border-l-2 border-l-emerald-400 px-2 py-1.5 text-left transition ${
                 activePresetId === 'as_4_5_stock'
                   ? 'border-emerald-400 bg-emerald-500/15 text-emerald-100 ring-1 ring-emerald-400/50'
                   : 'border-emerald-500/30 bg-zinc-950/75 text-zinc-100 hover:border-emerald-400'
               }`}
             >
-              <div className="flex items-center justify-between gap-2 text-xs font-medium">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-medium">
                 <span>Audi A4 / S4 / A5 / S5 Stock</span>
                 <div className="flex shrink-0 items-center gap-1.5">
                   <span className="rounded bg-zinc-800 px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-zinc-400">
@@ -204,21 +210,21 @@ export const FeelCockpitTab: React.FC<FeelCockpitTabProps> = ({
                   <span className="h-2 w-2 rounded-full bg-emerald-400" />
                 </div>
               </div>
-              <div className="mt-0.5 text-[10px] leading-snug text-zinc-400">
-                Neutral OEM B9 Sedan/Avant/Coupé/Sportback calibration
+              <div className="mt-0.5 truncate text-[10px] text-zinc-400">
+                Neutral OEM B9 Sedan/Avant/Coupé/Sportback
               </div>
             </button>
 
             <button
               type="button"
               onClick={() => onApplyQuickRecipe('rs_stock', scope)}
-              className={`w-full rounded-lg border border-l-2 border-l-amber-400 p-2 text-left transition ${
+              className={`w-full rounded-lg border border-l-2 border-l-amber-400 px-2 py-1.5 text-left transition ${
                 activePresetId === 'rs_stock'
                   ? 'border-amber-400 bg-amber-500/15 text-amber-100 ring-1 ring-amber-400/60'
                   : 'border-amber-500/35 bg-amber-500/10 text-amber-100 hover:border-amber-400'
               }`}
             >
-              <div className="flex items-center justify-between gap-2 text-xs font-medium">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-medium">
                 <span>Audi RS4 / RS5 Stock</span>
                 <div className="flex shrink-0 items-center gap-1.5">
                   <span className="rounded bg-amber-500/20 px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-amber-300">
@@ -227,8 +233,8 @@ export const FeelCockpitTab: React.FC<FeelCockpitTabProps> = ({
                   <span className="h-2 w-2 rounded-full bg-amber-400" />
                 </div>
               </div>
-              <div className="mt-0.5 text-[10px] leading-snug text-amber-300/75">
-                Factory RS progressive load, halved damping &amp; rapid return
+              <div className="mt-0.5 truncate text-[10px] text-amber-300/75">
+                Factory RS load, halved damping &amp; rapid return
               </div>
             </button>
 
@@ -236,24 +242,27 @@ export const FeelCockpitTab: React.FC<FeelCockpitTabProps> = ({
 
             {CUSTOM_PRESET_LIST.map((r) => {
               const st = INTENSITY_STYLES[r.intensity];
+              const isSelected = activePresetId === r.id;
               return (
                 <button
                   key={r.id}
                   type="button"
-                  title={st.label}
+                  title={`${st.label} — ${r.desc}`}
                   onClick={() => onApplyQuickRecipe(r.id, r.id === 'split_ds' ? 'all_modes' : scope)}
-                  className={`w-full rounded-lg border bg-zinc-950/75 p-2 text-left transition-colors ${
-                    activePresetId === r.id ? 'ring-1 ring-amber-400/70 ' : ''
+                  className={`w-full rounded-lg border bg-zinc-950/75 px-2 py-1.5 text-left transition-colors ${
+                    isSelected ? 'ring-1 ring-amber-400/80 bg-zinc-900 ' : ''
                   }${st.card}`}
                 >
-                  <div className="flex items-center justify-between gap-2 text-xs font-medium text-zinc-100">
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-zinc-100">
                     <span>
                       {r.name}
                       {r.id === 'split_ds' && scope === 'current_mode' ? ' · All DS' : ''}
                     </span>
                     <span className={`h-2 w-2 shrink-0 rounded-full ${st.dot}`} aria-label={st.label} />
                   </div>
-                  <div className="mt-0.5 text-[10px] leading-snug text-zinc-500">{r.desc}</div>
+                  <div className={`mt-0.5 text-[10px] leading-snug text-zinc-500 ${isSelected ? '' : 'line-clamp-1'}`}>
+                    {r.desc}
+                  </div>
                 </button>
               );
             })}
@@ -272,7 +281,18 @@ export const FeelCockpitTab: React.FC<FeelCockpitTabProps> = ({
                 ? '1. Assist Weight (Parking & Highway · curve14)'
                 : '1. Steering Weight (Parking & Highway)'}
             </div>
-            {modeBadge}
+            <div className="flex items-center gap-1.5">
+              {modeBadge}
+              <button
+                type="button"
+                onClick={onResetWeightMode}
+                title={`Reset ${DRIVE_SELECT_LABELS[activeMode]} weight (curve14) to stock`}
+                className="inline-flex items-center gap-1 rounded border border-zinc-700/80 bg-zinc-950 px-1.5 py-0.5 text-[10px] text-zinc-400 hover:border-zinc-500 hover:text-zinc-200"
+              >
+                <RotateCcw className="h-2.5 w-2.5" />
+                <span>Stock</span>
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -334,7 +354,18 @@ export const FeelCockpitTab: React.FC<FeelCockpitTabProps> = ({
                 ? '2. Road Texture, Bump Isolation & Damping (LPF · T3 · T4)'
                 : '2. Road Feel & Pothole Isolation'}
             </div>
-            {globalBadge}
+            <div className="flex items-center gap-1.5">
+              {globalBadge}
+              <button
+                type="button"
+                onClick={onResetChassisGlobal}
+                title="Reset global road filter & damping levers to stock"
+                className="inline-flex items-center gap-1 rounded border border-zinc-700/80 bg-zinc-950 px-1.5 py-0.5 text-[10px] text-zinc-400 hover:border-zinc-500 hover:text-zinc-200"
+              >
+                <RotateCcw className="h-2.5 w-2.5" />
+                <span>Stock</span>
+              </button>
+            </div>
           </div>
 
           <div className="rounded-lg border border-zinc-800 bg-zinc-950/75 p-2.5">
@@ -447,7 +478,18 @@ export const FeelCockpitTab: React.FC<FeelCockpitTabProps> = ({
                 ? '3. Drive Select Return to Center (0x01E2 / 0x01E8)'
                 : '3. Steering Return to Center'}
             </div>
-            {modeBadge}
+            <div className="flex items-center gap-1.5">
+              {modeBadge}
+              <button
+                type="button"
+                onClick={onResetReturnMode}
+                title={`Reset ${DRIVE_SELECT_LABELS[activeMode]} return-to-center to stock`}
+                className="inline-flex items-center gap-1 rounded border border-zinc-700/80 bg-zinc-950 px-1.5 py-0.5 text-[10px] text-zinc-400 hover:border-zinc-500 hover:text-zinc-200"
+              >
+                <RotateCcw className="h-2.5 w-2.5" />
+                <span>Stock</span>
+              </button>
+            </div>
           </div>
 
           {!showDetailedAxes ? (

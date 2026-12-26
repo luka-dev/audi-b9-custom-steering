@@ -93,18 +93,18 @@ export const MatrixEditor: React.FC<MatrixEditorProps> = ({
   return (
     <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="text-zinc-400">
-          {layerId === 'curve14' ? (
-            <>
-              Higher cell = lighter steering · Click any speed row to inspect curve (
-              <span className="font-mono text-zinc-200">1024 = 1.00 Nm</span>).
-            </>
-          ) : (
-            <>
-              Angular velocity target map · Click any speed row to inspect curve (
-              <span className="font-mono text-zinc-200">Q10 scale · 0 km/h row locked at 0</span>).
-            </>
-          )}
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-400">
+          <span className="rounded bg-zinc-800/80 px-1.5 py-0.5 text-zinc-200">
+            ↓ Speed ({layerId === 'curve14' ? '0..250' : '0..220'} km/h)
+          </span>
+          <span className="rounded bg-zinc-800/80 px-1.5 py-0.5 text-zinc-200">
+            {layerId === 'curve14' ? '→ Torque on Wheel (Nm)' : '→ Steering Rate (X)'}
+          </span>
+          <span>
+            {layerId === 'curve14'
+              ? 'Cells: Motor Assist (1024 = 1.00 Nm, higher = lighter)'
+              : 'Cells: Velocity Loop Output (Q10 · 0 km/h locked at 0)'}
+          </span>
         </div>
         <div className="flex items-center gap-1.5">
           <span className="text-zinc-500">Selected band ({editedRows[selectedBand]?.speedKmh} km/h):</span>
@@ -150,15 +150,28 @@ export const MatrixEditor: React.FC<MatrixEditorProps> = ({
         <table className="w-full border-collapse font-mono text-[11px]">
           <thead>
             <tr className="border-b border-zinc-800 text-zinc-500">
-              <th className="sticky left-0 z-10 bg-zinc-900 px-2 py-1.5 text-left font-medium">
-                Speed
+              <th
+                className="sticky left-0 z-10 bg-zinc-900 px-2 py-1.5 text-left font-medium whitespace-nowrap"
+                title={
+                  layerId === 'curve14'
+                    ? 'Rows = Vehicle speed (km/h); Columns = Torsion-bar steering torque X breakpoints (for selected speed row)'
+                    : 'Rows = Vehicle speed (km/h); Columns = Steering rate / demand X breakpoints (for selected speed row)'
+                }
+              >
+                <div>Speed ↓ \ {layerId === 'curve14' ? 'Torque →' : 'Rate →'}</div>
+                <div className="text-[9px] font-normal text-zinc-500">
+                  X axis @ {selectedSpeed} km/h
+                </div>
               </th>
               {colHeaders.map((xVal, i) => (
-                <th key={`h-${i}`} className="min-w-[60px] px-1 py-1.5 text-right font-normal">
-                  <div className="text-[10px] text-zinc-500">
-                    X{i} ({selectedSpeed} km/h)
-                  </div>
-                  <div className="text-zinc-300">{xVal}</div>
+                <th key={`h-${i}`} className="min-w-[58px] px-1 py-1.5 text-right font-normal whitespace-nowrap">
+                  <div className="text-[9px] text-zinc-500">X{i}</div>
+                  {layerId === 'curve14' && (
+                    <div className="text-[10px] font-medium text-amber-300/90">
+                      {(xVal / 1024).toFixed(2)} Nm
+                    </div>
+                  )}
+                  <div className="text-[10px] text-zinc-400">{xVal}</div>
                 </th>
               ))}
             </tr>

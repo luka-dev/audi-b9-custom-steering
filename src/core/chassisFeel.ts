@@ -1,4 +1,4 @@
-import { readU16LE, withRecalculatedTrailerCrc32, writeU16LE } from './crc32';
+import { interpPiecewiseLinear, readU16LE, withRecalculatedTrailerCrc32, writeU16LE } from './crc32';
 import type { ChassisFeelState, DriveSelectMode, ModeChassisReturnState } from './types';
 
 /**
@@ -475,7 +475,31 @@ function copyModeReturnBytes(
   const srcCrv = CHASSIS_OFFSETS.returnModeCurveStart + sourceMode * MODE_RETURN_CURVE_STRIDE;
   out.set(donorBytes.subarray(srcAtt, srcAtt + 2), dstAtt);
   out.set(donorBytes.subarray(srcStr, srcStr + 2), dstStr);
-  out.set(donorBytes.subarray(srcCrv, srcCrv + MODE_RETURN_CURVE_STRIDE), dstCrv);
+
+  // Keep targetMode's X-axis speed breakpoints locked by interpolating Y values when slots differ
+  const dstX: number[] = [];
+  const srcX: number[] = [];
+  const srcY: number[] = [];
+  let sameX = true;
+  for (let p = 0; p < MODE_RETURN_CURVE_LEN; p++) {
+    const tx = readU16LE(out, dstCrv + 2 + p * 2);
+    const sx = readU16LE(donorBytes, srcCrv + 2 + p * 2);
+    const sy = readU16LE(donorBytes, srcCrv + 2 + MODE_RETURN_CURVE_LEN * 2 + p * 2);
+    dstX.push(tx);
+    srcX.push(sx);
+    srcY.push(sy);
+    if (tx !== sx) sameX = false;
+  }
+
+  if (sameX) {
+    const yOff = 2 + MODE_RETURN_CURVE_LEN * 2;
+    out.set(donorBytes.subarray(srcCrv + yOff, srcCrv + yOff + MODE_RETURN_CURVE_LEN * 2), dstCrv + yOff);
+  } else {
+    for (let p = 0; p < MODE_RETURN_CURVE_LEN; p++) {
+      const val = Math.max(1, Math.min(2048, interpPiecewiseLinear(srcX, srcY, dstX[p])));
+      writeU16LE(out, dstCrv + 2 + MODE_RETURN_CURVE_LEN * 2 + p * 2, val);
+    }
+  }
 }
 
 /** Copies per-mode sub_3E428 attack, strength, and 10-pt curve from another Drive Select slot. */

@@ -1,5 +1,5 @@
 import { B9_8W0909144_PROFILE } from './catalog/b9_8w0909144';
-import { readU16LE, withRecalculatedTrailerCrc32, writeU16LE } from './crc32';
+import { interpPiecewiseLinear, readU16LE, withRecalculatedTrailerCrc32, writeU16LE } from './crc32';
 import type { CurveLayerId, DriveSelectMode, PlatformProfile } from './types';
 
 /**
@@ -137,7 +137,10 @@ export function applyTorqueSpeedMatrix(
   return withRecalculatedTrailerCrc32(out);
 }
 
-/** Copies curve14 + curve10 (+ optionally gains) from a donor 7102 into the current block. */
+/**
+ * Copies curve14 / curve10 Y values and gains from a donor 7102 slot into `targetMode`,
+ * keeping `targetMode`'s fixed X-axis breakpoints locked via piecewise-linear interpolation.
+ */
 export function copyModeFromDonor(
   targetBytes: Uint8Array,
   donorBytes: Uint8Array,
@@ -151,10 +154,44 @@ export function copyModeFromDonor(
 
   for (const l of layers) {
     const spec = profile.layers[l];
+    const pts = spec.pointCount;
     for (let band = 0; band < spec.speedBands; band++) {
       const dstOff = spec.tableOffset + (band * spec.modeCount + targetMode) * spec.strideBytes;
       const srcOff = spec.tableOffset + (band * spec.modeCount + donorMode) * spec.strideBytes;
-      out.set(donorBytes.subarray(srcOff, srcOff + spec.strideBytes), dstOff);
+
+      const dstX: number[] = [];
+      const srcX: number[] = [];
+      const srcY: number[] = [];
+      let sameX = true;
+      for (let p = 0; p < pts; p++) {
+        const tx = readU16LE(out, dstOff + 2 + p * 2);
+        const sx = readU16LE(donorBytes, srcOff + 2 + p * 2);
+        const sy = readU16LE(donorBytes, srcOff + 2 + pts * 2 + p * 2);
+        dstX.push(tx);
+        srcX.push(sx);
+        srcY.push(sy);
+        if (tx !== sx) sameX = false;
+      }
+
+      if (sameX) {
+        const yBytesStart = 2 + pts * 2;
+        out.set(donorBytes.subarray(srcOff + yBytesStart, srcOff + yBytesStart + pts * 2), dstOff + yBytesStart);
+      } else {
+        const donorMono = srcY.every((v, idx) => idx === 0 || v >= srcY[idx - 1]);
+        let prevY = 0;
+        for (let p = 0; p < pts; p++) {
+          let nextY =
+            l === 'curve14' && p === 0 && srcY[0] === 0
+              ? 0
+              : interpPiecewiseLinear(srcX, srcY, dstX[p]);
+          nextY = Math.max(0, Math.min(spec.hardMaxY, nextY));
+          if (donorMono && nextY < prevY) {
+            nextY = prevY;
+          }
+          writeU16LE(out, dstOff + 2 + pts * 2 + p * 2, nextY);
+          prevY = nextY;
+        }
+      }
     }
     out[spec.gainByteOffset + targetMode] = donorBytes[spec.gainByteOffset + donorMode];
   }

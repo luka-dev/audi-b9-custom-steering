@@ -120,3 +120,22 @@ export function verifyTrailerCrc32(block: Uint8Array): {
   const computed = crc32(block.subarray(0, block.length - 4));
   return { stored, computed, valid: stored === computed };
 }
+
+/** Piecewise-linear interpolation matching ECU curve lookup (clamped outside endpoint range). */
+export function interpPiecewiseLinear(xArr: number[], yArr: number[], xQuery: number): number {
+  const n = xArr.length;
+  if (n === 0) return 0;
+  if (xQuery <= xArr[0]) return yArr[0];
+  if (xQuery >= xArr[n - 1]) return yArr[n - 1];
+  for (let i = 0; i < n - 1; i++) {
+    const x0 = xArr[i];
+    const x1 = xArr[i + 1];
+    if (xQuery <= x1) {
+      if (xQuery === x0) return yArr[i];
+      if (xQuery === x1 || x1 === x0) return yArr[i + 1];
+      const t = (xQuery - x0) / (x1 - x0);
+      return Math.round(yArr[i] + (yArr[i + 1] - yArr[i]) * t);
+    }
+  }
+  return yArr[n - 1];
+}

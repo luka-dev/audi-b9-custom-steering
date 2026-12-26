@@ -190,13 +190,13 @@ export function diffBlocks7102(
   for (let i = 0; i < dataLimit; i++) {
     if (edited[i] !== stock[i]) {
       totalChangedBytes++;
-      const inC14Y = isYCellByte(i, c14Spec);
-      const inC10Y = isYCellByte(i, c10Spec);
+      const inC14 = isYCellByte(i, c14Spec);
+      const inC10 = isYCellByte(i, c10Spec);
       const inGains = i >= 0x02cb && i <= 0x02d0;
       const inChassis = isChassisFeelOffset(i);
       if (inChassis) {
         chassisChangedBytes++;
-      } else if (!inC14Y && !inC10Y && !inGains) {
+      } else if (!inC14 && !inC10 && !inGains) {
         otherOffsets.push(i);
       }
     }

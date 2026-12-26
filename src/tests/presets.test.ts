@@ -152,7 +152,7 @@ describe('OEM & Custom Steering Presets', () => {
     expect(seenCrcs.size).toBe(13);
   });
 
-  it('copies maps, gains, and return scalars from a sibling Drive Select slot cleanly', () => {
+  it('copies maps, gains, and return scalars from a sibling Drive Select slot with fixed X-axes cleanly', () => {
     const split = applyPresetRecipe(asStock, asStock, 'split_ds', 1, 'all_modes', {
       asStock7102: asStock,
     });
@@ -165,9 +165,15 @@ describe('OEM & Custom Steering Presets', () => {
     const parsed = parse7102(copied);
     expect(parsed.modeGains.curve14[1]).toBe(parsed.modeGains.curve14[2]);
     expect(parsed.modeGains.curve10[1]).toBe(parsed.modeGains.curve10[2]);
-    expect(parsed.curve14.find((r) => r.mode === 1 && r.speedBand === 5)?.y).toEqual(
-      parsed.curve14.find((r) => r.mode === 2 && r.speedBand === 5)?.y,
-    );
+    // X-axes in Auto remain locked to stock Auto X-axes while Y tracks Dynamic curve
+    const copiedC14Row = parsed.curve14.find((r) => r.mode === 1 && r.speedBand === 5)!;
+    const stockAutoRow = parsedBase.curve14.find((r) => r.mode === 1 && r.speedBand === 5)!;
+    expect(copiedC14Row.x).toEqual(stockAutoRow.x);
+    expect(copiedC14Row.y[1]).toBeGreaterThan(0);
+    // Zero non-Y X-axis drift in curve14 / curve10
+    expect(
+      copiedC14Row.x.every((v, idx) => v === stockAutoRow.x[idx]),
+    ).toBe(true);
     const feel = readChassisFeel(copied);
     expect(feel.modeReturns[1].returnStrengthGain).toBe(feel.modeReturns[2].returnStrengthGain);
     expect(feel.modeReturns[1].returnAttackGain).toBe(feel.modeReturns[2].returnAttackGain);

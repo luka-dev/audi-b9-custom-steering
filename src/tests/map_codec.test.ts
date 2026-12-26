@@ -79,16 +79,22 @@ describe('7102 mapCodec, Drive Select, ASIL-D and SW compatibility', () => {
     expect(diff.otherOffsets).toEqual([]);
   });
 
-  it('copies donor Dynamic curve14 into Comfort slot cleanly', () => {
+  it('copies donor Dynamic curve14 into Comfort slot with fixed X-axis interpolation', () => {
     const a5 = loadStockWorkspace('a5_0853');
     const rspp = applyPresetRecipe(a5.baseBlock7102, a5.baseBlock7102, 'rs_pp', 2, 'all_modes', {
       asStock7102: a5.baseBlock7102,
     });
     const merged = copyModeFromDonor(a5.baseBlock7102, rspp, 0, 2, 'curve14');
+    const parsedStock = parse7102(a5.baseBlock7102);
     const parsedMerged = parse7102(merged);
     const parsedRspp = parse7102(rspp);
-    expect(parsedMerged.curve14[0].y).toEqual(parsedRspp.curve14[2].y);
-    expect(evaluateAsilSafety(parsedMerged, parse7102(a5.baseBlock7102)).severity).toBe('danger');
+    // Target Comfort X-axis stays locked to 0853 Comfort; Y is interpolated from RS++ Dynamic
+    expect(parsedMerged.curve14[0].x).toEqual(parsedStock.curve14[0].x);
+    expect(parsedMerged.curve14[0].y[0]).toBe(0);
+    // At shared X=256 (p1), interpolated Y equals RS++ Dynamic Y at X=256 exactly
+    expect(parsedMerged.curve14[0].y[1]).toBe(parsedRspp.curve14[2].y[1]);
+    expect(diffBlocks7102(merged, a5.baseBlock7102).otherOffsets).toEqual([]);
+    expect(evaluateAsilSafety(parsedMerged, parsedStock).severity).toBe('danger');
   });
 
   it('correctly warns on G/0409, D/0405, F/0407 and approves H/0410 & J/0411', () => {
@@ -251,6 +257,16 @@ describe('7102 mapCodec, Drive Select, ASIL-D and SW compatibility', () => {
     const desyncReport = evaluateDetailedSafety(parse7102(desynced), stockParsed, 2);
     expect(desyncReport.overall.severity).toBe('danger');
     expect(desyncReport.violations.some((v) => v.code === 'asil_lpf_desync')).toBe(true);
+
+    // Copying curve14 from Dynamic into Comfort/Auto (including X axes) must not flag unknown bytes
+    const copiedToComfortAndAuto = copyModeFromDonor(
+      copyModeFromDonor(a5.baseBlock7102, a5.baseBlock7102, 0, 2, 'curve14'),
+      a5.baseBlock7102,
+      1,
+      2,
+      'curve14',
+    );
+    expect(diffBlocks7102(copiedToComfortAndAuto, a5.baseBlock7102).otherOffsets).toEqual([]);
 
     // Master boilerplate passes cleanly with severity === 'ok' and zero violations
     const report = evaluateDetailedSafety(stockParsed, stockParsed, 2);
