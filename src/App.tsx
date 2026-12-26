@@ -16,6 +16,7 @@ import { withRecalculatedTrailerCrc32 } from './core/crc32';
 import {
   diffBlocks7102,
   parse7102,
+  writeCurveCellsBatch,
   writeCurveCellY,
   writeModeGain,
 } from './core/mapCodec';
@@ -139,6 +140,7 @@ export function App() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const lastCoalesceRef = useRef<{ key: string; at: number } | null>(null);
+  const strokeBaseRef = useRef<{ key: string; idx: number; entry: HistoryEntry } | null>(null);
 
   const currentEntry = historyState.entries[historyState.idx];
   const currentBytes = currentEntry.bytes;
@@ -165,7 +167,7 @@ export function App() {
         Boolean(cKey) &&
         prevCoalesce !== null &&
         prevCoalesce.key === cKey &&
-        now - prevCoalesce.at < 750;
+        (cKey!.startsWith('stroke:') || now - prevCoalesce.at < 750);
       lastCoalesceRef.current = cKey ? { key: cKey, at: now } : null;
 
       setHistoryState((prev) => {
@@ -203,6 +205,75 @@ export function App() {
     [activeMode],
   );
 
+  // Functional updater avoids stale-closure overwrites during rapid brush strokes (H1/H2/L6).
+  const commitBytesFromLatest = useCallback(
+    (
+      updater: (latestBytes: Uint8Array) => Uint8Array,
+      options?: {
+        markMode?: DriveSelectMode | 'all' | 'none';
+        slotTag?: SlotPresetTag;
+        coalesceKey?: string;
+      },
+    ) => {
+      const now = Date.now();
+      const cKey = options?.coalesceKey;
+      const prevCoalesce = lastCoalesceRef.current;
+      const shouldCoalesce =
+        Boolean(cKey) &&
+        prevCoalesce !== null &&
+        prevCoalesce.key === cKey &&
+        (cKey!.startsWith('stroke:') || now - prevCoalesce.at < 750);
+      lastCoalesceRef.current = cKey ? { key: cKey, at: now } : null;
+
+      let caughtError: string | null = null;
+      setHistoryState((prev) => {
+        const cur = prev.entries[prev.idx];
+        // Remember pre-stroke entry so Esc mid-drag can cleanly cancel and restore.
+        if (cKey?.startsWith('stroke:') && strokeBaseRef.current?.key !== cKey) {
+          strokeBaseRef.current = { key: cKey, idx: prev.idx, entry: cur };
+        }
+        let nextBytes: Uint8Array;
+        try {
+          nextBytes = updater(cur.bytes);
+        } catch (err) {
+          caughtError = err instanceof Error ? err.message : String(err);
+          return prev;
+        }
+        // Always allow coalesced stroke updates even when returning to equal bytes (H2).
+        if (nextBytes === cur.bytes && !shouldCoalesce) {
+          return prev;
+        }
+        let nextSlots: PresetsByMode = [...cur.presetsByMode] as PresetsByMode;
+        if (options?.markMode !== 'none') {
+          const tag = options?.slotTag ?? 'custom';
+          if (options?.markMode === 'all') {
+            nextSlots = [tag, tag, tag];
+          } else if (options?.markMode !== undefined) {
+            nextSlots[options.markMode] = tag;
+          } else {
+            nextSlots[activeMode] = tag;
+          }
+        }
+        const nextEntry: HistoryEntry = {
+          bytes: nextBytes,
+          refStock: cur.refStock,
+          presetsByMode: nextSlots,
+        };
+        if (shouldCoalesce && prev.idx === prev.entries.length - 1 && prev.idx > 0) {
+          const updated = prev.entries.slice(0, prev.idx).concat(nextEntry);
+          return { entries: updated, idx: updated.length - 1 };
+        }
+        let nextEntries = [...prev.entries.slice(0, prev.idx + 1), nextEntry];
+        if (nextEntries.length > MAX_HISTORY_ENTRIES) {
+          nextEntries = nextEntries.slice(nextEntries.length - MAX_HISTORY_ENTRIES);
+        }
+        return { entries: nextEntries, idx: nextEntries.length - 1 };
+      });
+      setErrorMsg(caughtError);
+    },
+    [activeMode],
+  );
+
   // Keyboard shortcuts: 1/2/3 for Drive Select, Cmd/Ctrl+Z (+Shift) for Undo/Redo
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -213,6 +284,8 @@ export function App() {
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
+        lastCoalesceRef.current = null;
+        strokeBaseRef.current = null;
         if (e.shiftKey) {
           setHistoryState((prev) => ({
             ...prev,
@@ -445,10 +518,14 @@ export function App() {
         onChangeMode={setActiveMode}
         onChangeTab={setActiveTab}
         onUndo={() => {
+          lastCoalesceRef.current = null;
+          strokeBaseRef.current = null;
           setHistoryState((prev) => ({ ...prev, idx: Math.max(0, prev.idx - 1) }));
           setErrorMsg(null);
         }}
         onRedo={() => {
+          lastCoalesceRef.current = null;
+          strokeBaseRef.current = null;
           setHistoryState((prev) => ({
             ...prev,
             idx: Math.min(prev.entries.length - 1, prev.idx + 1),
@@ -595,6 +672,27 @@ export function App() {
               onCellChange={(rowIdx, pIdx, val) =>
                 commitBytes(writeCurveCellY(currentBytes, activeLayer, rowIdx, pIdx, val))
               }
+              onCellsBatchChange={(edits, coalesceKey) =>
+                commitBytesFromLatest(
+                  (latestBytes) => writeCurveCellsBatch(latestBytes, activeLayer, edits),
+                  coalesceKey ? { coalesceKey } : undefined,
+                )
+              }
+              onStrokeEnd={() => {
+                lastCoalesceRef.current = null;
+                strokeBaseRef.current = null;
+              }}
+              onCancelStroke={(strokeKey) => {
+                const base = strokeBaseRef.current;
+                lastCoalesceRef.current = null;
+                strokeBaseRef.current = null;
+                if (!base || base.key !== strokeKey) return;
+                setHistoryState((prev) => {
+                  const entries = prev.entries.slice(0, base.idx).concat(base.entry);
+                  return { entries, idx: base.idx };
+                });
+                setErrorMsg(null);
+              }}
               onScaleBand={handleScaleBand}
               onResetBand={handleResetBand}
               onApplyPresetScale={(factor, scope) =>

@@ -32,6 +32,12 @@ interface MapsEditorTabProps {
   onSelectBand: (band: number) => void;
   onToggleDelta: (show: boolean) => void;
   onCellChange: (rowIdx: number, pointIdx: number, val: number) => void;
+  onCellsBatchChange: (
+    edits: { rowIndex: number; pointIndex: number; value: number }[],
+    coalesceKey?: string,
+  ) => void;
+  onStrokeEnd?: () => void;
+  onCancelStroke?: (strokeKey: string) => void;
   onScaleBand: (band: number, factor: number) => void;
   onResetBand: (band: number) => void;
   onApplyPresetScale: (factor: number, scope: 'current_mode' | 'all_modes') => void;
@@ -54,6 +60,9 @@ export const MapsEditorTab: React.FC<MapsEditorTabProps> = ({
   onSelectBand,
   onToggleDelta,
   onCellChange,
+  onCellsBatchChange,
+  onStrokeEnd,
+  onCancelStroke,
   onScaleBand,
   onResetBand,
   onApplyPresetScale,
@@ -336,6 +345,9 @@ export const MapsEditorTab: React.FC<MapsEditorTabProps> = ({
           hardMaxY={layerSpec.hardMaxY}
           onSelectBand={onSelectBand}
           onCellChange={onCellChange}
+          onCellsBatchChange={onCellsBatchChange}
+          onStrokeEnd={onStrokeEnd}
+          onCancelStroke={onCancelStroke}
           onScaleBand={onScaleBand}
           onResetBand={onResetBand}
         />

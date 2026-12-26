@@ -140,6 +140,48 @@ export function writeCurveCellY(
   return withRecalculatedTrailerCrc32(out);
 }
 
+/** Writes multiple curve Y cells in one pass with a single trailer CRC32 recalculation. */
+export function writeCurveCellsBatch(
+  rawBytes: Uint8Array,
+  layer: CurveLayerId,
+  edits: { rowIndex: number; pointIndex: number; value: number }[],
+  profile: PlatformProfile = B9_8W0909144_PROFILE,
+): Uint8Array {
+  if (rawBytes.length !== profile.blockSize) {
+    throw new Error(`Invalid 7102 size ${rawBytes.length} B (expected ${profile.blockSize} B)`);
+  }
+  if (edits.length === 0) return rawBytes;
+  const spec = profile.layers[layer];
+  const totalRows = spec.speedBands * spec.modeCount;
+  const out = new Uint8Array(rawBytes);
+  let changed = false;
+
+  for (const edit of edits) {
+    if (!Number.isInteger(edit.rowIndex) || edit.rowIndex < 0 || edit.rowIndex >= totalRows) {
+      throw new Error(`Row index ${edit.rowIndex} out of bounds for ${layer} (0..${totalRows - 1})`);
+    }
+    if (!Number.isInteger(edit.pointIndex) || edit.pointIndex < 0 || edit.pointIndex >= spec.pointCount) {
+      throw new Error(`Point index ${edit.pointIndex} out of bounds for ${layer}`);
+    }
+    if (!Number.isFinite(edit.value)) {
+      throw new Error(`Invalid non-finite cell value for ${layer}`);
+    }
+    const cellOffset =
+      spec.tableOffset +
+      edit.rowIndex * spec.strideBytes +
+      2 +
+      spec.pointCount * 2 +
+      edit.pointIndex * 2;
+    const clamped = Math.max(0, Math.min(spec.hardMaxY, Math.round(edit.value)));
+    if (readU16LE(out, cellOffset) !== clamped) {
+      writeU16LE(out, cellOffset, clamped);
+      changed = true;
+    }
+  }
+
+  return changed ? withRecalculatedTrailerCrc32(out) : rawBytes;
+}
+
 export function writeModeGain(
   rawBytes: Uint8Array,
   layer: CurveLayerId,
