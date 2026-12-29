@@ -1,5 +1,4 @@
-import { unzlibSync } from 'fflate';
-import { MASTER_BASE_7102_ZLIB_B64, OEM_XOR_RS5_0848_ZLIB_B64 } from '../assets/stock/stockPackages';
+import { getMasterBase7102Bytes, getOemXorRs50848Bytes } from '../assets/stock/stockPackages';
 import { B9_8W0909144_PROFILE } from './catalog/b9_8w0909144';
 import {
   applyChassisFeelAxis,
@@ -7,7 +6,7 @@ import {
   CHASSIS_OFFSETS,
   resetChassisFeelFromBase,
 } from './chassisFeel';
-import { base64ToBytes, interpPiecewiseLinear, readU16LE, withRecalculatedTrailerCrc32, writeU16LE } from './crc32';
+import { interpPiecewiseLinear, readU16LE, withRecalculatedTrailerCrc32, writeU16LE } from './crc32';
 import { writeModeGain } from './mapCodec';
 import { applyTorqueSpeedMatrix, copyModeFromDonor, type ColumnFactorSpec } from './transforms';
 import type { DriveSelectMode } from './types';
@@ -536,10 +535,8 @@ let cachedCanonicalRs5_0848: Uint8Array | null = null;
 
 function getCanonicalRs5_0848(): Uint8Array {
   if (!cachedCanonicalRs5_0848) {
-    const canonicalAsStock = hydrateAsStockFromBoilerplate(
-      unzlibSync(base64ToBytes(MASTER_BASE_7102_ZLIB_B64)),
-    );
-    const xorBytes = unzlibSync(base64ToBytes(OEM_XOR_RS5_0848_ZLIB_B64));
+    const canonicalAsStock = hydrateAsStockFromBoilerplate(getMasterBase7102Bytes());
+    const xorBytes = getOemXorRs50848Bytes();
     if (xorBytes.length !== canonicalAsStock.length) {
       throw new Error('Corrupt OEM RS5 0848 XOR delta length');
     }

@@ -1,14 +1,8 @@
 import { unzipSync, zipSync } from 'fflate';
-import { FRF_KEY_BASE64 } from '../assets/stock/stockPackages';
-import { base64ToBytes } from './crc32';
-
-let cachedDefaultKey: Uint8Array | null = null;
+import { getFrfKeyBytes } from '../assets/stock/stockPackages';
 
 export function getDefaultFrfKey(): Uint8Array {
-  if (!cachedDefaultKey) {
-    cachedDefaultKey = base64ToBytes(FRF_KEY_BASE64);
-  }
-  return cachedDefaultKey;
+  return getFrfKeyBytes();
 }
 
 /** Symmetric VAG FRF stream cipher (decrypt === encrypt). */

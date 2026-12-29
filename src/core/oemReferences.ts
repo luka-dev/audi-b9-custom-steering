@@ -1,7 +1,6 @@
-import { unzlibSync } from 'fflate';
-import { OEM_XOR_RS5_0848_ZLIB_B64 } from '../assets/stock/stockPackages';
+import { getOemXorRs50848Bytes } from '../assets/stock/stockPackages';
 import { readChassisFeel } from './chassisFeel';
-import { base64ToBytes, interpPiecewiseLinear, readU16LE } from './crc32';
+import { interpPiecewiseLinear, readU16LE } from './crc32';
 import { parse7102 } from './mapCodec';
 import { loadStockWorkspace } from './packageService';
 import { readSub3F2D0SpeedScalar } from './safetyLimits';
@@ -37,8 +36,8 @@ export const OEM_REFERENCE_LIST: OemReferenceMeta[] = [
 const cachedBytes: Partial<Record<OemReferenceId, Uint8Array>> = {};
 const cachedParsed: Partial<Record<OemReferenceId, Parsed7102>> = {};
 
-const XOR_DELTAS: Partial<Record<OemReferenceId, string>> = {
-  rs5_0848: OEM_XOR_RS5_0848_ZLIB_B64,
+const XOR_DELTAS: Partial<Record<OemReferenceId, () => Uint8Array>> = {
+  rs5_0848: getOemXorRs50848Bytes,
 };
 
 /** Returns exact 8192-byte OEM reference 7102 payload for read-only visualization/compare. */
@@ -52,11 +51,11 @@ export function getOemReference7102(id: OemReferenceId): Uint8Array {
     return base;
   }
 
-  const deltaB64 = XOR_DELTAS[id];
-  if (!deltaB64) {
+  const getDelta = XOR_DELTAS[id];
+  if (!getDelta) {
     throw new Error(`Unknown OEM reference id: ${id}`);
   }
-  const xorBytes = unzlibSync(base64ToBytes(deltaB64));
+  const xorBytes = getDelta();
   const out = new Uint8Array(base.length);
   for (let i = 0; i < base.length; i++) {
     out[i] = base[i] ^ xorBytes[i];

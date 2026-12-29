@@ -1,9 +1,7 @@
-import { unzlibSync } from 'fflate';
-import { MASTER_BASE_7102_ZLIB_B64, OEM_XOR_RS5_0848_ZLIB_B64 } from '../assets/stock/stockPackages';
+import { getMasterBase7102Bytes, getOemXorRs50848Bytes } from '../assets/stock/stockPackages';
 import { B9_8W0909144_PROFILE } from './catalog/b9_8w0909144';
 import { readChassisFeel } from './chassisFeel';
 import {
-  base64ToBytes,
   interpPiecewiseLinear,
   readF32LE,
   readU16LE,
@@ -17,10 +15,8 @@ let cachedCanonicalRs5Bytes: Uint8Array | null = null;
 
 function getCanonicalRs5BytesForSafety(): Uint8Array {
   if (!cachedCanonicalRs5Bytes) {
-    const base = hydrateAsStockFromBoilerplate(
-      unzlibSync(base64ToBytes(MASTER_BASE_7102_ZLIB_B64)),
-    );
-    const xor = unzlibSync(base64ToBytes(OEM_XOR_RS5_0848_ZLIB_B64));
+    const base = hydrateAsStockFromBoilerplate(getMasterBase7102Bytes());
+    const xor = getOemXorRs50848Bytes();
     const out = new Uint8Array(base.length);
     for (let i = 0; i < base.length; i++) out[i] = base[i] ^ xor[i];
     cachedCanonicalRs5Bytes = out;

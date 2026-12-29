@@ -1,15 +1,11 @@
-import { unzlibSync } from 'fflate';
 import {
-  MASTER_BASE_7102_ZLIB_B64,
-  MASTER_ODX_TEMPLATE_ZLIB_B64,
+  getMasterBase7102Bytes,
+  getMasterOdxTemplateBytes,
+  getOdisPkgRs50888Bytes,
+  getOdisPkgStandard0842Bytes,
   MASTER_PROFILE,
-  ODIS_PKG_RS5_0888_ZLIB_B64,
-  ODIS_PKG_STANDARD_0842_ZLIB_B64,
 } from '../assets/stock/stockPackages';
-import {
-  base64ToBytes,
-  withRecalculatedTrailerCrc32,
-} from './crc32';
+import { withRecalculatedTrailerCrc32 } from './crc32';
 import { unpackFrfToOdx } from './frf';
 import { parse7102 } from './mapCodec';
 import { buildOdisPackageZip, parseOdisPackageZip, type UnpackedOdisPackage } from './odisPackage';
@@ -17,7 +13,6 @@ import { parseOdx, patchOdxPayload } from './odx';
 import { hydrateAsStockFromBoilerplate } from './presets';
 import type { ExportFormat, OdisChassisTarget } from './types';
 
-let cachedMasterBlank7102: Uint8Array | null = null;
 let cachedMasterOdxTemplate: string | null = null;
 const cachedOdisTemplates: Partial<Record<OdisChassisTarget, UnpackedOdisPackage>> = {};
 
@@ -25,25 +20,20 @@ const cachedOdisTemplates: Partial<Record<OdisChassisTarget, UnpackedOdisPackage
 export function getMasterOdisPackage(chassis: OdisChassisTarget): UnpackedOdisPackage {
   const existing = cachedOdisTemplates[chassis];
   if (existing) return existing;
-  const b64 = chassis === 'rs5' ? ODIS_PKG_RS5_0888_ZLIB_B64 : ODIS_PKG_STANDARD_0842_ZLIB_B64;
-  const zipBytes = unzlibSync(base64ToBytes(b64));
+  const zipBytes = chassis === 'rs5' ? getOdisPkgRs50888Bytes() : getOdisPkgStandard0842Bytes();
   const parsed = parseOdisPackageZip(zipBytes);
   cachedOdisTemplates[chassis] = parsed;
   return parsed;
 }
 
-/** Returns the raw blank 7102 ZDC boilerplate (curve14 and curve10 Y cells zeroed). */
+/** Returns a fresh copy of the raw blank 7102 ZDC boilerplate (curve14 and curve10 Y cells zeroed). */
 export function getBlankMasterBase7102(): Uint8Array {
-  if (!cachedMasterBlank7102) {
-    cachedMasterBlank7102 = unzlibSync(base64ToBytes(MASTER_BASE_7102_ZLIB_B64));
-  }
-  return new Uint8Array(cachedMasterBlank7102);
+  return new Uint8Array(getMasterBase7102Bytes());
 }
 
 function getMasterOdxTemplate(): string {
   if (!cachedMasterOdxTemplate) {
-    const raw = unzlibSync(base64ToBytes(MASTER_ODX_TEMPLATE_ZLIB_B64));
-    cachedMasterOdxTemplate = new TextDecoder('latin1').decode(raw);
+    cachedMasterOdxTemplate = new TextDecoder('latin1').decode(getMasterOdxTemplateBytes());
   }
   return cachedMasterOdxTemplate;
 }

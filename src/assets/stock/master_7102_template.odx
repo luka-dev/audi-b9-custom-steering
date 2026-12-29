@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="UTF-8"?><ODX xsi:noNamespaceSchemaLocation="odx.xsd" MODEL-VERSION="2.0.1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <FLASH ID="DB_044_7102_8W0_0853_00_X0411XZFAU49XXTOEM">
+    <SHORT-NAME>DB_044_7102_8W0_0853_00_X0411XZFAU49XXTOEM</SHORT-NAME>
+    <LONG-NAME>044_7102_8W0_0853_00_X0411XZFAU49XXTOEM</LONG-NAME>
+    <ADMIN-DATA>
+      <DOC-REVISIONS>
+        <DOC-REVISION>
+          <TEAM-MEMBER-REF ID-REF="Compy_ZFLenGmbH.TM_RaineKuehn"/>
+          <REVISION-LABEL>0853</REVISION-LABEL>
+          <STATE>NEW</STATE>
+          <DATE>2020-01-07T11:28:43</DATE>
+          <TOOL>AUDI-VW ODX-Generator V2.22</TOOL>
+        </DOC-REVISION>
+      </DOC-REVISIONS>
+    </ADMIN-DATA>
+    <COMPANY-DATAS>
+      <COMPANY-DATA ID="Compy_ZFLenGmbH">
+        <SHORT-NAME>Compy_ZFLenGmbH</SHORT-NAME>
+        <LONG-NAME>ZF-Lenksysteme GmbH</LONG-NAME>
+        <TEAM-MEMBERS>
+          <TEAM-MEMBER ID="Compy_ZFLenGmbH.TM_RaineKuehn">
+            <SHORT-NAME>TM_RaineKuehn</SHORT-NAME>
+            <LONG-NAME>Rainer Kuehnhoefer</LONG-NAME>
+            <DESC>
+              <p>Mitarbeiter der Firma ZF-Lenksysteme GmbH</p>
+            </DESC>
+            <ROLES>
+              <ROLE>Contact person consultant</ROLE>
+            </ROLES>
+            <DEPARTMENT>Seriensoftwareentwicklung</DEPARTMENT>
+            <ADDRESS>Robert-Bullinger-Strasse 77</ADDRESS>
+            <ZIP>D-73527</ZIP>
+            <CITY>Schwaebisch Gmuend</CITY>
+            <PHONE>+49 7171/31-4541</PHONE>
+            <FAX>+49 7171/31-64541</FAX>
+            <EMAIL>rainer.kuehnhoefer@zf-lenksysteme.com</EMAIL>
+          </TEAM-MEMBER>
+        </TEAM-MEMBERS>
+        <COMPANY-SPECIFIC-INFO>
+          <SDGS>
+            <SDG>
+            </SDG>
+          </SDGS>
+        </COMPANY-SPECIFIC-INFO>
+      </COMPANY-DATA>
+    </COMPANY-DATAS>
+    <ECU-MEMS>
+      <ECU-MEM ID="EMEM_044_7102_8W0_0853_00_X0411XZFAU49XXTOEM">
+        <SHORT-NAME>EMEM_044_7102_8W0_0853_00_X0411XZFAU49XXTOEM</SHORT-NAME>
+        <LONG-NAME>044_7102_8W0_0853_00_X0411XZFAU49XXTOEM</LONG-NAME>
+        <DESC>
+          <p>ODX FLASH-Container beinhaltet alle Informationen zum Flashen eines Steuergeraets</p>
+        </DESC>
+        <MEM>
+          <SESSIONS>
+            <SESSION ID="EMEM_044_7102_8W0_0853_00_X0411XZFAU49XXTOEM.SES_044_7102_8W0_0853_00_X0411XZFAU49XXTOEM">
+              <SHORT-NAME>SES_044_7102_8W0_0853_00_X0411XZFAU49XXTOEM</SHORT-NAME>
+              <LONG-NAME>044_7102_8W0_0853_00_X0411XZFAU49XXTOEM</LONG-NAME>
+              <SECURITYS>
+                <SECURITY>
+                  <SECURITY-METHOD TYPE="A_ASCIISTRING">SA2</SECURITY-METHOD>
+                  <FW-SIGNATURE TYPE="A_BYTEFIELD">680587003F173593A3FF78904A0182494C</FW-SIGNATURE>
+                </SECURITY>
+                <SECURITY>
+                  <SECURITY-METHOD TYPE="A_ASCIISTRING">ALFID</SECURITY-METHOD>
+                  <FW-SIGNATURE TYPE="A_BYTEFIELD">0242</FW-SIGNATURE>
+                </SECURITY>
+                <SECURITY>
+                  <SECURITY-METHOD TYPE="A_ASCIISTRING">CRC32</SECURITY-METHOD>
+                  <FW-CHECKSUM TYPE="A_BYTEFIELD">2144DF1C</FW-CHECKSUM>
+                  <VALIDITY-FOR TYPE="A_ASCIISTRING">DB_02FLASHDATA</VALIDITY-FOR>
+                </SECURITY>
+              </SECURITYS>
+              <DATABLOCK-REFS>
+                <DATABLOCK-REF ID-REF="EMEM_044_7102_8W0_0853_00_X0411XZFAU49XXTOEM.DB_02FLASHDATA"/>
+              </DATABLOCK-REFS>
+              <SDGS>
+                <SDG>
+                  <SDG-CAPTION ID="EMEM_044_7102_8W0_0853_00_X0411XZFAU49XXTOEM.SES_044_7102_8W0_0853_00_X0411XZFAU49XXTOEM.SDGC_ECUMEMSPEC">
+                    <SHORT-NAME>SDGC_ECUMEMSPEC</SHORT-NAME>
+                    <LONG-NAME>ECU-MEM-SPEC</LONG-NAME>
+                  </SDG-CAPTION>
+                  <SD SI="ECU-MEM-SPEC-VERSION">3.0.0</SD>
+                </SDG>
+                <SDG>
+                  <SDG-CAPTION ID="EMEM_044_7102_8W0_0853_00_X0411XZFAU49XXTOEM.SES_044_7102_8W0_0853_00_X0411XZFAU49XXTOEM.SDGC_VW80126">
+                    <SHORT-NAME>SDGC_VW80126</SHORT-NAME>
+                    <LONG-NAME>VW 80126</LONG-NAME>
+                  </SDG-CAPTION>
+                  <SD SI="VW80126-VERSION">2.0.0</SD>
+                </SDG>
+              </SDGS>
+            </SESSION>
+          </SESSIONS>
+          <DATABLOCKS>
+            <DATABLOCK ID="EMEM_044_7102_8W0_0853_00_X0411XZFAU49XXTOEM.DB_02FLASHDATA" TYPE="FLASH_DATA">
+              <SHORT-NAME>DB_02FLASHDATA</SHORT-NAME>
+              <LONG-NAME>02 FLASH DATA</LONG-NAME>
+              <FLASHDATA-REF ID-REF="EMEM_044_7102_8W0_0853_00_X0411XZFAU49XXTOEM.FD_02FLASHDATA"/>
+              <SEGMENTS>
+                <SEGMENT ID="EMEM_044_7102_8W0_0853_00_X0411XZFAU49XXTOEM.DB_02FLASHDATA.SEG_02FLASHDATA01">
+                  <SHORT-NAME>SEG_02FLASHDATA01</SHORT-NAME>
+                  <LONG-NAME>02 FLASH DATA 01</LONG-NAME>
+                  <SOURCE-START-ADDRESS>7102</SOURCE-START-ADDRESS>
+                  <COMPRESSED-SIZE>4753</COMPRESSED-SIZE>
+                  <UNCOMPRESSED-SIZE>8192</UNCOMPRESSED-SIZE>
+                </SEGMENT>
+              </SEGMENTS>
+              <SDGS>
+                <SDG>
+                  <SDG-CAPTION ID="EMEM_044_7102_8W0_0853_00_X0411XZFAU49XXTOEM.DB_02DATA.SDGC_LOGICBLOCKINDEXDB02">
+                    <SHORT-NAME>SDGC_LOGICBLOCKINDEXDB02</SHORT-NAME>
+                    <LONG-NAME>LOGICAL BLOCK INDEX DB 02</LONG-NAME>
+                  </SDG-CAPTION>
+                  <SD SI="LOGICAL-BLOCK-INDEX">7102</SD>
+                </SDG>
+              </SDGS>
+            </DATABLOCK>
+          </DATABLOCKS>
+          <FLASHDATAS>
+            <FLASHDATA ID="EMEM_044_7102_8W0_0853_00_X0411XZFAU49XXTOEM.FD_02FLASHDATA" xsi:type="INTERN-FLASHDATA">
+              <SHORT-NAME>FD_02FLASHDATA</SHORT-NAME>
+              <LONG-NAME>02 FLASH DATA</LONG-NAME>
+              <DATAFORMAT SELECTION="BINARY"/>
+              <ENCRYPT-COMPRESS-METHOD TYPE="A_BYTEFIELD">A0</ENCRYPT-COMPRESS-METHOD>
+              <DATA></DATA>
+            </FLASHDATA>
+          </FLASHDATAS>
+        </MEM>
+      </ECU-MEM>
+    </ECU-MEMS>
+    <ECU-MEM-CONNECTORS>
+      <ECU-MEM-CONNECTOR ID="EMC_044_7102_8W0_0853_00_X0411XZFAU49XXTOEM">
+        <SHORT-NAME>EMC_044_7102_8W0_0853_00_X0411XZFAU49XXTOEM</SHORT-NAME>
+        <LONG-NAME>044_7102_8W0_0853_00_X0411XZFAU49XXTOEM</LONG-NAME>
+        <SESSION-DESCS>
+          <SESSION-DESC DIRECTION="DOWNLOAD">
+            <SHORT-NAME>SESD_044_7102_8W0_0853_00_X0411XZFAU49XXTOEM</SHORT-NAME>
+            <LONG-NAME>044_7102_8W0_0853_00_X0411XZFAU49XXTOEM</LONG-NAME>
+            <SESSION-SNREF SHORT-NAME="SES_044_7102_8W0_0853_00_X0411XZFAU49XXTOEM"/>
+            <DIAG-COMM-SNREF SHORT-NAME="SinglJob_FlashJobUDS"/>
+          </SESSION-DESC>
+        </SESSION-DESCS>
+        <ECU-MEM-REF ID-REF="EMEM_044_7102_8W0_0853_00_X0411XZFAU49XXTOEM"/>
+        <LAYER-REFS>
+          <LAYER-REF DOCREF="BV_SteerAssisUDS" DOCTYPE="LAYER" ID-REF="BV_SteerAssisUDS"/>
+        </LAYER-REFS>
+      </ECU-MEM-CONNECTOR>
+    </ECU-MEM-CONNECTORS>
+  </FLASH>
+</ODX>
