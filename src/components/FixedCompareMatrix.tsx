@@ -40,14 +40,19 @@ export const FixedCompareMatrix: React.FC<FixedCompareMatrixProps> = ({
     [compareRefId],
   );
 
+  const has300Kmh = useMemo(
+    () => Math.max(...parsedCurrent.curve14SpeedsKmh, ...refParsed.curve14SpeedsKmh) >= 300,
+    [parsedCurrent, refParsed],
+  );
+
   const xInputs = layerId === 'curve14' ? SHARED_C14_INPUTS : SHARED_C10_INPUTS;
   const speeds = useMemo(() => {
     if (layerId === 'curve10') return SHARED_C10_SPEEDS;
-    if (compareRefId === 'rs5_0888' && include300Kmh) {
+    if (has300Kmh && include300Kmh) {
       return [...SHARED_C14_SPEEDS, 300];
     }
     return SHARED_C14_SPEEDS;
-  }, [layerId, compareRefId, include300Kmh]);
+  }, [layerId, has300Kmh, include300Kmh]);
 
   const sampledRows = useMemo(() => {
     return speeds.map((spd) => {
@@ -104,7 +109,7 @@ export const FixedCompareMatrix: React.FC<FixedCompareMatrixProps> = ({
             />
             Include Mode Gain
           </label>
-          {layerId === 'curve14' && compareRefId === 'rs5_0888' && (
+          {layerId === 'curve14' && has300Kmh && (
             <label className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-zinc-300">
               <input
                 type="checkbox"
@@ -112,7 +117,7 @@ export const FixedCompareMatrix: React.FC<FixedCompareMatrixProps> = ({
                 onChange={(e) => setInclude300Kmh(e.target.checked)}
                 className="accent-sky-400"
               />
-              Show 300 km/h (MY24)
+              Show 300 km/h
             </label>
           )}
         </div>

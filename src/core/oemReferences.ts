@@ -1,9 +1,5 @@
 import { unzlibSync } from 'fflate';
-import {
-  OEM_XOR_RS4_0851_ZLIB_B64,
-  OEM_XOR_RS5_0848_ZLIB_B64,
-  OEM_XOR_RS5_0888_ZLIB_B64,
-} from '../assets/stock/stockPackages';
+import { OEM_XOR_RS5_0848_ZLIB_B64 } from '../assets/stock/stockPackages';
 import { readChassisFeel } from './chassisFeel';
 import { base64ToBytes, interpPiecewiseLinear, readU16LE } from './crc32';
 import { parse7102 } from './mapCodec';
@@ -11,7 +7,7 @@ import { loadStockWorkspace } from './packageService';
 import { readSub3F2D0SpeedScalar } from './safetyLimits';
 import type { CurveLayerId, CurveRow, DriveSelectMode, Parsed7102 } from './types';
 
-export type OemReferenceId = 'a5_0853' | 'rs4_0851' | 'rs5_0848' | 'rs5_0888';
+export type OemReferenceId = 'a5_0853' | 'rs5_0848';
 
 export interface OemReferenceMeta {
   id: OemReferenceId;
@@ -30,25 +26,11 @@ export const OEM_REFERENCE_LIST: OemReferenceMeta[] = [
     note: 'Clean B9 comfort baseline (0..250 km/h)',
   },
   {
-    id: 'rs4_0851',
-    label: 'RS4 OEM (0851)',
-    shortLabel: 'RS4 0851',
-    pillLabel: 'RS4',
-    note: 'Same X axes as 0853, curve14 gain 121/128 (-5.5%)',
-  },
-  {
     id: 'rs5_0848',
     label: 'RS5 OEM (0848)',
     shortLabel: 'RS5 0848',
     pillLabel: 'RS5',
     note: 'Shifted X axes, halved damping & curve10 high-input drop',
-  },
-  {
-    id: 'rs5_0888',
-    label: 'RS5 MY24 OEM (0888)',
-    shortLabel: 'RS5 0888',
-    pillLabel: 'MY24',
-    note: '0..300 km/h speed grid & MY24 curve10 droop',
   },
 ];
 
@@ -56,9 +38,7 @@ const cachedBytes: Partial<Record<OemReferenceId, Uint8Array>> = {};
 const cachedParsed: Partial<Record<OemReferenceId, Parsed7102>> = {};
 
 const XOR_DELTAS: Partial<Record<OemReferenceId, string>> = {
-  rs4_0851: OEM_XOR_RS4_0851_ZLIB_B64,
   rs5_0848: OEM_XOR_RS5_0848_ZLIB_B64,
-  rs5_0888: OEM_XOR_RS5_0888_ZLIB_B64,
 };
 
 /** Returns exact 8192-byte OEM reference 7102 payload for read-only visualization/compare. */
