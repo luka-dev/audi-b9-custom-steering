@@ -13,7 +13,7 @@ Transform numb factory B9 steering into anything from one-finger Rolls-Royce lux
 ![100% Client-Side](https://img.shields.io/badge/Runtime-100%25%20Client--Side-10b981?style=flat-square)
 ![Target ECU](https://img.shields.io/badge/ECU-8W0909144J%20%7C%20SW%200411-f59e0b?style=flat-square)
 ![ODIS-E Ready](https://img.shields.io/badge/Export-ODIS--E%20.zip%20(7101%20%2B%207102)-38bdf8?style=flat-square)
-![Live-Car Verified](https://img.shields.io/badge/Hardware-Live--Car%20Verified-22c55e?style=flat-square)
+![Live-Car Verified](https://img.shields.io/badge/Tested%20On-Live%20B9%20S5%20%26%20A4-22c55e?style=flat-square)
 [![Share Your Setup](https://img.shields.io/badge/Community-Share%20Your%20Setup%20(%231)-a855f7?style=flat-square)](https://github.com/luka-dev/audi-b9-custom-steering/issues/1)
 ![License: MIT](https://img.shields.io/badge/License-MIT-71717a?style=flat-square)
 
@@ -134,7 +134,7 @@ Understanding which parameters are **per Drive Select mode** and which are **sha
 
 | ECU / SW Revision | Status | Details |
 |---|---|---|
-| **`8W0909144J` (SW `0411`)** | **Primary Supported Target** | Exported ODIS-E `X0411` `.zip` packages are built and live-car verified on `J/0411`. |
+| **`8W0909144J` (SW `0411`)** | **Primary Supported Target** | Exported ODIS-E `X0411` `.zip` packages are built and road-tested on multiple live B9 **S5** and **A4** vehicles running `J/0411`. |
 | `8W0909144H` (SW `0410`) | Layout Compatible | Shares the exact `7102` memory layout (`curve14 @ 0x1224`, `curve10 @ 0x0690`). Updating to `FL_8W0909144J_0411.frf` is recommended before writing `X0411` ODIS-E containers. |
 | `8W0909144G` (SW `0409`) | **Flash `J/0411` First** | Incompatible SW ID and `-4 B` table offset (`curve14 @ 0x1220`). ODIS-E rejects `X0411` datasets on `0409`. Update via ODIS-E **042 Flashing** using the bundled official `FL_8W0909144J_0411.frf` (supported on HW `8W0909144B H08`). |
 | `0405` / `0407` / `1181` (FDS) | **Incompatible** | Older table layout (`0405/0407`) or FDS-signed generation (`1181`). Do not flash. |
@@ -151,7 +151,7 @@ Before clicking **Download**, you must select whether the vehicle is a **Non-RS5
 > [!WARNING]
 > Selecting the wrong chassis flashes the wrong `7101` block and **miscalibrates steering end-stops**. On **Import .zip**, the app automatically infers the target strictly from internal ZIP entry names (ignoring outer renamed filenames) and clears the selection if ambiguous.
 
-*(Technical note: exported `7102` payloads use the clean `0853` master boilerplate inside the `0842` / `0888` `X0411` containers; this structure is empirically verified on live B9 `8W0909144J / 0411` hardware via ODIS-E `Write data set`.)*
+*(Technical note: exported `7102` payloads use the clean `0853` master boilerplate inside the `0842` / `0888` `X0411` containers; this structure has been flashed and verified on multiple live Audi B9 **S5** and **A4** vehicles running `8W0909144J / 0411` via ODIS-E `Write data set`.)*
 
 ---
 
