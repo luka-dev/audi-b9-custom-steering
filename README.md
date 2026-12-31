@@ -1,3 +1,7 @@
+> [!CAUTION]
+> **USE STRICTLY AT YOUR OWN RISK**
+> Electric Power Steering (EPS / J500, address `0044`) is a **safety-critical vehicle system**. Flashing modified steering calibration datasets can alter vehicle handling, trigger ECU faults, or cause loss of power assist if misconfigured or flashed to incompatible hardware/software. This tool is provided **"AS IS"** without warranty of any kind, for educational, research, and off-road/track use strictly **at your own risk**. Always back up your original `0044` long coding before flashing and verify steering behavior at standstill and low speed before driving on public roads.
+
 <div align="center">
 
 # Audi B9 EPS Studio
@@ -10,6 +14,7 @@ Transform numb factory B9 steering into anything from one-finger Rolls-Royce lux
 ![Target ECU](https://img.shields.io/badge/ECU-8W0909144J%20%7C%20SW%200411-f59e0b?style=flat-square)
 ![ODIS-E Ready](https://img.shields.io/badge/Export-ODIS--E%20.zip%20(7101%20%2B%207102)-38bdf8?style=flat-square)
 ![Live-Car Verified](https://img.shields.io/badge/Hardware-Live--Car%20Verified-22c55e?style=flat-square)
+[![Share Your Setup](https://img.shields.io/badge/Community-Share%20Your%20Setup%20(%231)-a855f7?style=flat-square)](https://github.com/luka-dev/audi-b9-custom-steering/issues/1)
 ![License: MIT](https://img.shields.io/badge/License-MIT-71717a?style=flat-square)
 
 <br />
@@ -32,9 +37,15 @@ Most steering "mods" blindly scale a single table or copy an RS dataset onto a n
 - **100% ODIS-E Ready `.zip` Packages** — Generates complete, double-CRC-validated (`7102` trailer `0x1FFC` + ODX `<FW-CHECKSUM>` + inner TAR + `1.xml`) packages with the exact `7101` rack kinematics for **Non-RS5 (`0842`)** or **Real RS5 (`0888`)**.
 - **Zero-Install, Zero-Backend, Reversible** — Runs completely offline in any modern browser. Import any previously exported `.zip` back into the app at any time to inspect or refine your tune.
 
-> [!CAUTION]
-> **Safety & Off-Road Disclaimer**
-> Electric Power Steering (EPS / J500, address `0044`) is a safety-critical vehicle system. This software is provided **"AS IS"** without warranty of any kind, for research, educational, and off-road/track use strictly at your own risk. Always back up your original ECU coding before flashing and verify steering feel at standstill and low speed before road driving.
+---
+
+## Community Setups & Profiles
+
+Want to see what other B9 owners (A4 / S4 / A5 / S5 / RS4 / RS5) are actually driving on, or share the custom steering profile you built?
+
+👉 **[Join Issue #1: Community Steering Setups — Share Your Profile, Car & Driving Impressions](https://github.com/luka-dev/audi-b9-custom-steering/issues/1)**
+
+Post your car, wheels/tires, Comfort/Auto/Dynamic combo, and optionally attach your exported `.zip` — anyone can load it directly via **Import .zip** to inspect the curves and safety diagnostics before flashing.
 
 ---
 
