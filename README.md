@@ -10,6 +10,14 @@
 
 Compare against OEM maps, run firmware-derived calibration checks, and export an ODIS-E `.zip` package (`7101` + custom `7102` + `1.xml`). Writing to the vehicle requires separate diagnostic hardware and ODIS-E software.
 
+<br />
+
+<a href="https://luka-dev.github.io/audi-b9-custom-steering/">
+  <img src="https://img.shields.io/badge/%E2%96%B6%20%20OPEN%20LIVE%20UI%20%E2%80%94%20Launch%20Audi%20B9%20EPS%20Studio-f59e0b?style=for-the-badge&logo=googlechrome&logoColor=18181b" alt="Open Live UI — Launch Audi B9 EPS Studio" height="44" />
+</a>
+
+<br /><br />
+
 ![100% Client-Side](https://img.shields.io/badge/Runtime-100%25%20Client--Side-10b981?style=flat-square)
 ![Target ECU](https://img.shields.io/badge/ECU-8W0909144J%20%7C%20SW%200411-f59e0b?style=flat-square)
 ![ODIS-E Ready](https://img.shields.io/badge/Export-ODIS--E%20.zip%20(7101%20%2B%207102)-38bdf8?style=flat-square)
@@ -19,15 +27,18 @@ Compare against OEM maps, run firmware-derived calibration checks, and export an
 
 <br />
 
-<img src="./docs/screenshots/01-simple-cockpit.png" alt="Audi B9 EPS Studio — Simple Feel Cockpit and Live Explorer" width="100%" />
+<a href="https://luka-dev.github.io/audi-b9-custom-steering/">
+  <img src="./docs/screenshots/01-simple-cockpit.png" alt="Audi B9 EPS Studio — Simple Feel Cockpit and Live Explorer" width="100%" />
+</a>
 
 </div>
 
 ---
 
-## Quick Start (Local)
+## Launch or Run Locally
 
-Requires **Node.js `^20.19.0` or `>=22.12.0`** (Vite 7 requirement). Runs 100% locally in your browser with no backend or telemetry:
+- **Instant Browser App (GitHub Pages):** **[https://luka-dev.github.io/audi-b9-custom-steering/](https://luka-dev.github.io/audi-b9-custom-steering/)** — zero install, 100% client-side, no backend or telemetry.
+- **Local Development** (requires **Node.js `^20.19.0` or `>=22.12.0`**):
 
 ```bash
 git clone https://github.com/luka-dev/audi-b9-custom-steering.git
