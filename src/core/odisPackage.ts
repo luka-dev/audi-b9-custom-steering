@@ -137,6 +137,11 @@ export function parseOdisPackageZip(zipBytes: Uint8Array): UnpackedOdisPackage {
   if (!parsed7102.crcValid) {
     throw new Error(`Invalid ODX CRC32 in ${block7102Name}`);
   }
+  if (parsed7102.sourceStartAddress && !/7102$/i.test(parsed7102.sourceStartAddress)) {
+    throw new Error(
+      `Unsupported target block ${parsed7102.sourceStartAddress} in ${block7102Name} (expected 7102)`,
+    );
+  }
 
   const paramXmlName =
     names.find((n) => /parametrizedata.*\.xml$/i.test(n)) ??
@@ -195,7 +200,9 @@ function patchParamXmlTar(
   updatedBlockBytes: Uint8Array,
 ): string {
   const m = xmlStr.match(/(<COMPRESSED_DATA[^>]*>)([\s\S]*?)(<\/COMPRESSED_DATA>)/);
-  if (!m) return xmlStr;
+  if (!m) {
+    throw new Error('ODIS ParametrizeData XML is missing <COMPRESSED_DATA> inner TAR block');
+  }
 
   const tarRaw = base64ToBytes(m[2]);
   const tarEntries = parseTar(tarRaw);

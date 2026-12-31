@@ -76,8 +76,8 @@ export const ExportDock: React.FC<ExportDockProps> = ({
   const effectiveTag = manualTag ?? autoTag;
 
   useEffect(() => {
-    if (!isDanger) setConfirmUnsafe(false);
-  }, [isDanger]);
+    setConfirmUnsafe(false);
+  }, [isDanger, parsedCurrent.bytes]);
 
   // Human-readable plain English change summary derived strictly from diff vs selected OEM baseline
   const plainChanges: string[] = [];
@@ -115,17 +115,26 @@ export const ExportDock: React.FC<ExportDockProps> = ({
       {/* Violations Banner */}
       {violations.length > 0 && (
         <div
-          className={`rounded-xl border p-2.5 text-[11px] ${
+          className={`space-y-1.5 rounded-xl border p-2.5 text-[11px] ${
             overall.severity === 'danger'
               ? 'border-rose-500/40 bg-rose-500/10 text-rose-200'
               : 'border-amber-500/40 bg-amber-500/10 text-amber-200'
           }`}
         >
-          <div className="mb-1 flex items-center gap-1.5 font-semibold">
-            <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-            {violations[0].title}
-          </div>
-          <div className="text-[10px] leading-snug opacity-90">{violations[0].details}</div>
+          {violations.length > 1 && (
+            <div className="text-[10px] font-semibold uppercase tracking-wide opacity-80">
+              {violations.length} safety issues detected
+            </div>
+          )}
+          {violations.map((v) => (
+            <div key={v.code} className="border-t border-current/15 pt-1.5 first:border-t-0 first:pt-0">
+              <div className="mb-0.5 flex items-center gap-1.5 font-semibold">
+                <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+                <span>{v.title}</span>
+              </div>
+              <div className="text-[10px] leading-snug opacity-90">{v.details}</div>
+            </div>
+          ))}
         </div>
       )}
 
@@ -187,10 +196,10 @@ export const ExportDock: React.FC<ExportDockProps> = ({
           </div>
         )}
 
-        {uiMode === 'pro' && diff.otherOffsets.length > 0 && (
+        {diff.otherOffsets.length > 0 && (
           <div className="mb-2 flex items-center gap-1.5 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-300">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-            {diff.otherOffsets.length} bytes modified outside known maps.
+            {diff.otherOffsets.length} bytes modified outside standard steering maps.
           </div>
         )}
 
@@ -283,7 +292,13 @@ export const ExportDock: React.FC<ExportDockProps> = ({
             8W0909144J (SW 0411) Firmware Only
           </div>
           <p className="leading-snug text-amber-200/85">
-            This ODIS dataset package is strictly for <span className="font-mono font-semibold">8W0909144J (0411)</span>. Earlier software (such as <span className="font-mono">8W0909144G / 0409</span>) will reject X0411 datasets — flash the official OEM firmware via ODIS-E (<em>042 Flashing</em>) first.
+            This ODIS-E <span className="font-mono">X0411</span> package targets{' '}
+            <span className="font-mono font-semibold">8W0909144J (0411)</span> (SW{' '}
+            <span className="font-mono">H/0410</span> shares the <span className="font-mono">7102</span>{' '}
+            table layout, while earlier software such as{' '}
+            <span className="font-mono">8W0909144G / 0409</span> has a <span className="font-mono">-4 B</span>{' '}
+            table shift and is rejected by ODIS-E — flash the official OEM firmware via ODIS-E (
+            <em>042 Flashing</em>) first).
           </p>
           <a
             href="./FL_8W0909144J_0411.frf"

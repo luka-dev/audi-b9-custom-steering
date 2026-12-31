@@ -21,7 +21,7 @@ export const DiffSafetyTab: React.FC<DiffSafetyTabProps> = ({
     {
       name: 'Main Steering Weight (curve14)',
       oem: `Up to ${SAFE_LIMITS.curve14.oemMaxQ10} Q10 (5.80 Nm)`,
-      safe: `Up to ${SAFE_LIMITS.curve14.recommendedMaxPeakQ10} Q10 (6.25 Nm)`,
+      safe: `Up to ${SAFE_LIMITS.curve14.recommendedMaxPeakQ10} Q10 (6.05 Nm)`,
       hard: `${SAFE_LIMITS.curve14.hardClampQ10} Q10 (7.00 Nm, clamp 0x00D6)`,
       rule: `Point X0 must stay 0; Park ${SAFE_LIMITS.parkingHighwaySliders.parkingPctRange[0]}..+${SAFE_LIMITS.parkingHighwaySliders.parkingPctRange[1]}%, Hwy ${SAFE_LIMITS.parkingHighwaySliders.highwayPctRange[0]}..+${SAFE_LIMITS.parkingHighwaySliders.highwayPctRange[1]}%`,
     },
@@ -113,7 +113,7 @@ export const DiffSafetyTab: React.FC<DiffSafetyTabProps> = ({
         <div className="mb-2 text-xs font-semibold text-zinc-200">
           Speed-Band Headroom vs ASIL-D{' '}
           <span className="font-mono text-amber-300">7102[0x03CC]</span>{' '}
-          <span className="font-normal text-zinc-500">(warm ≥23 °C · ModeGain sensitivity)</span>
+          <span className="font-normal text-zinc-500">(warm ≥23 °C · X-scaled 8.0 Nm peak vs stock envelope)</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full border-collapse font-mono text-[11px]">

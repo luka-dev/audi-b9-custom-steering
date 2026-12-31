@@ -6,10 +6,9 @@ import {
   MASTER_PROFILE,
 } from '../assets/stock/stockPackages';
 import { withRecalculatedTrailerCrc32 } from './crc32';
-import { unpackFrfToOdx } from './frf';
 import { parse7102 } from './mapCodec';
 import { buildOdisPackageZip, parseOdisPackageZip, type UnpackedOdisPackage } from './odisPackage';
-import { parseOdx, patchOdxPayload } from './odx';
+import { patchOdxPayload } from './odx';
 import { hydrateAsStockFromBoilerplate } from './presets';
 import type { ExportFormat, OdisChassisTarget } from './types';
 
@@ -50,7 +49,9 @@ export interface LoadedWorkspace {
 
 export function loadStockWorkspace(assetId = MASTER_PROFILE.id): LoadedWorkspace {
   if (assetId !== MASTER_PROFILE.id) {
-    throw new Error(`Unknown stock asset id: ${assetId} (only ${MASTER_PROFILE.id} boilerplate is bundled)`);
+    throw new Error(
+      `Unknown stock asset id: ${assetId} (only ${MASTER_PROFILE.id} boilerplate is bundled)`,
+    );
   }
 
   const hydrated = hydrateAsStockFromBoilerplate(getBlankMasterBase7102());
@@ -69,112 +70,29 @@ export function loadStockWorkspace(assetId = MASTER_PROFILE.id): LoadedWorkspace
   };
 }
 
-export function importUserFile(
-  fileName: string,
-  fileBytes: Uint8Array,
-  fallbackAssetId = 'a5_0853',
-): LoadedWorkspace {
-  const lower = fileName.toLowerCase();
-  const fallback = loadStockWorkspace(fallbackAssetId);
-
-  if (lower.endsWith('.zip')) {
-    const odisPkg = parseOdisPackageZip(fileBytes);
-    const baseName = odisPkg.block7102Name.replace(/\.(frf|odx)$/i, '');
-    const parsed = parse7102(odisPkg.block7102Payload);
-    return {
-      sourceLabel: `Imported ODIS ZIP: ${fileName}`,
-      variantId: 'custom_import',
-      baseBlock7102: parsed.bytes,
-      odxTemplate: odisPkg.odx7102Template,
-      odxFileName: `${baseName}.odx`,
-      frfFileName: `${baseName}.frf`,
-      odisPackage: odisPkg,
-    };
-  }
-
-  if (lower.endsWith('.frf')) {
-    const { odxName, odxText } = unpackFrfToOdx(fileBytes);
-    const parsedOdx = parseOdx(odxText);
-    if (!parsedOdx.crcValid) {
-      throw new Error(`ODX CRC32 mismatch in ${fileName}`);
-    }
-    if (parsedOdx.sourceStartAddress && !/7102$/i.test(parsedOdx.sourceStartAddress)) {
-      throw new Error(`Unsupported target block ${parsedOdx.sourceStartAddress} (expected 7102)`);
-    }
-    const parsed = parse7102(parsedOdx.payload);
-    const baseName = odxName.replace(/\.odx$/i, '');
-    return {
-      sourceLabel: `Imported FRF: ${fileName}`,
-      variantId: 'custom_import',
-      baseBlock7102: parsed.bytes,
-      odxTemplate: odxText,
-      odxFileName: odxName,
-      frfFileName: `${baseName}.frf`,
-      odisPackage: fallback.odisPackage,
-    };
-  }
-
-  if (lower.endsWith('.odx')) {
-    const odxText = new TextDecoder('latin1').decode(fileBytes);
-    const parsedOdx = parseOdx(odxText);
-    if (!parsedOdx.crcValid) {
-      throw new Error(`ODX CRC32 mismatch in ${fileName}`);
-    }
-    if (parsedOdx.sourceStartAddress && !/7102$/i.test(parsedOdx.sourceStartAddress)) {
-      throw new Error(`Unsupported target block ${parsedOdx.sourceStartAddress} (expected 7102)`);
-    }
-    const parsed = parse7102(parsedOdx.payload);
-    const baseName = fileName.replace(/\.odx$/i, '');
-    return {
-      sourceLabel: `Imported ODX: ${fileName}`,
-      variantId: 'custom_import',
-      baseBlock7102: parsed.bytes,
-      odxTemplate: odxText,
-      odxFileName: fileName,
-      frfFileName: `${baseName}.frf`,
-      odisPackage: fallback.odisPackage,
-    };
-  }
-
-  if (lower.endsWith('.bin')) {
-    const parsed = parse7102(fileBytes);
-    return {
-      sourceLabel: `Imported BIN: ${fileName}`,
-      variantId: 'custom_import',
-      baseBlock7102: parsed.bytes,
-      odxTemplate: fallback.odxTemplate,
-      odxFileName: fallback.odxFileName,
-      frfFileName: fallback.frfFileName,
-      odisPackage: fallback.odisPackage,
-    };
-  }
-
-  throw new Error(`Unsupported file format "${fileName}". Expected .bin, .odx, .frf or .zip.`);
-}
-
 export interface ImportedZipProfile {
   sourceLabel: string;
   block7102Bytes: Uint8Array;
   detectedChassisTarget: OdisChassisTarget | null;
 }
 
-function detectChassisTargetFromZip(
-  fileName: string,
-  entryNames: string[],
-): OdisChassisTarget | null {
-  const candidates = [...entryNames, fileName].join(' ');
-  if (/(?:^|[^a-z0-9])(0888|0848)(?:$|[^a-z0-9])|\brs5\b/i.test(candidates) && !/non[-_ ]?rs5/i.test(candidates)) {
-    return 'rs5';
-  }
-  if (/(?:^|[^a-z0-9])(0842|0853|0851|0781)(?:$|[^a-z0-9])|non[-_ ]?rs5/i.test(candidates)) {
-    return 'standard';
-  }
+/**
+ * Infers hardware chassis target strictly from internal ZIP entry names (never the outer
+ * user-renamed file name). Returns `null` if markers are absent or conflicting.
+ */
+export function detectChassisTargetFromEntries(entryNames: string[]): OdisChassisTarget | null {
+  const joined = entryNames.join(' ');
+  const hasRs5 = /(?:^|[^a-z0-9])(0888|0848)(?:$|[^a-z0-9])/i.test(joined);
+  const hasStandard = /(?:^|[^a-z0-9])(0842|0853|0851|0781)(?:$|[^a-z0-9])/i.test(joined);
+  if (hasRs5 && !hasStandard) return 'rs5';
+  if (hasStandard && !hasRs5) return 'standard';
   return null;
 }
 
 /**
  * Restores a custom 7102 steering profile from an ODIS-E `.zip` package only.
- * Rejects non-`.zip` files and validates embedded ODX CRC32 and 7102 structure.
+ * Rejects non-`.zip` files and validates ODX CRC32, SOURCE-START-ADDRESS (7102),
+ * 7102 structure, and 7102 trailer CRC32 (`0x1FFC`).
  */
 export function importOdisZipProfile(
   fileName: string,
@@ -185,15 +103,20 @@ export function importOdisZipProfile(
   }
   const odisPkg = parseOdisPackageZip(fileBytes);
   const parsed = parse7102(odisPkg.block7102Payload);
+  if (!parsed.trailerCrcValid) {
+    throw new Error(
+      `Invalid 7102 trailer CRC32 in "${fileName}" (stored 0x${parsed.trailerCrcStored.toString(16).padStart(8, '0')}, computed 0x${parsed.trailerCrcComputed.toString(16).padStart(8, '0')}).`,
+    );
+  }
   return {
     sourceLabel: `Restored from ${fileName}`,
     block7102Bytes: parsed.bytes,
-    detectedChassisTarget: detectChassisTargetFromZip(fileName, Object.keys(odisPkg.zipEntries)),
+    detectedChassisTarget: detectChassisTargetFromEntries(Object.keys(odisPkg.zipEntries)),
   };
 }
 
 export function exportEditedArtifact(
-  workspace: LoadedWorkspace,
+  _workspace: LoadedWorkspace,
   editedBytes: Uint8Array,
   _format: ExportFormat = 'odis_zip',
   customTag = 'custom',
@@ -201,18 +124,9 @@ export function exportEditedArtifact(
 ): { fileName: string; bytes: Uint8Array; mimeType: string } {
   const safeBytes = withRecalculatedTrailerCrc32(editedBytes);
   const tag = customTag.replace(/[^a-zA-Z0-9_-]/g, '_') || 'custom';
-
-  const odisPkg =
-    workspace.variantId === 'custom_import' && workspace.odisPackage
-      ? workspace.odisPackage
-      : getMasterOdisPackage(chassisTarget);
+  const odisPkg = getMasterOdisPackage(chassisTarget);
   const zipBytes = buildOdisPackageZip(odisPkg, safeBytes);
-  const chassisSlug =
-    workspace.variantId === 'custom_import' && workspace.odisPackage
-      ? workspace.variantId
-      : chassisTarget === 'rs5'
-        ? 'RS5_0888'
-        : 'NonRS5_0842';
+  const chassisSlug = chassisTarget === 'rs5' ? 'RS5_0888' : 'NonRS5_0842';
   return {
     fileName: `ODIS_44_B9_EPS_${chassisSlug}_${tag}.zip`,
     bytes: zipBytes,

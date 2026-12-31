@@ -349,6 +349,17 @@ export function App() {
     [currentBytes, currentRefStock],
   );
 
+  // Warn before accidental reload/tab close when there are unsaved steering edits
+  useEffect(() => {
+    if (diff.totalChangedBytes === 0) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [diff.totalChangedBytes]);
+
   const chassisFeel = useMemo(() => readChassisFeel(currentBytes), [currentBytes]);
 
   // Detect per-Drive-Select modifications vs active OEM baseline for dot indicators in HeaderBar
@@ -448,15 +459,13 @@ export function App() {
         refStock: workspace.baseBlock7102,
         presetsByMode: restoredSlots,
       });
-      if (imported.detectedChassisTarget) {
-        setChassisTarget(imported.detectedChassisTarget);
-      }
+      setChassisTarget(imported.detectedChassisTarget);
       const targetNote =
         imported.detectedChassisTarget === 'rs5'
           ? ' · Target detected: Real RS5 (7101: 0888)'
           : imported.detectedChassisTarget === 'standard'
             ? ' · Target detected: Non-RS5 (7101: 0842)'
-            : '';
+            : ' · Chassis target not detected — select Non-RS5 or Real RS5 before export';
       setStatusMsg(`${imported.sourceLabel}${targetNote}`);
       setErrorMsg(null);
     } catch (e) {

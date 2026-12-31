@@ -129,6 +129,17 @@ describe('OEM & Custom Steering Presets', () => {
       expect(report.overall.severity, `rs_stock m${mode}`).toBe('ok');
     }
 
+    // Applying RS Stock to a SINGLE Drive Select mode must also stay ok with 0 violations
+    for (const targetMode of [0, 1, 2] as DriveSelectMode[]) {
+      const singleRs = applyPresetRecipe(asStock, asStock, 'rs_stock', targetMode, 'current_mode', {
+        asStock7102: asStock,
+      });
+      const parsedSingleRs = parse7102(singleRs);
+      const report = evaluateDetailedSafety(parsedSingleRs, parsedBase, targetMode);
+      expect(report.violations, `single-mode rs_stock m${targetMode}`).toEqual([]);
+      expect(report.overall.severity, `single-mode rs_stock m${targetMode}`).toBe('ok');
+    }
+
     // Applying Porsche 911 then nudging Park +4% preserves relative column shape (ratio p6 vs p13)
     const porsche = applyPresetRecipe(asStock, asStock, 'porsche_911', 2, 'all_modes', {
       asStock7102: asStock,
@@ -225,7 +236,9 @@ describe('OEM & Custom Steering Presets', () => {
     const parsedGainInflated = parse7102(rsResult);
     parsedGainInflated.modeGains.curve14[2] = 148;
     const inflatedReport = evaluateDetailedSafety(parsedGainInflated, parsedBase, 2);
-    expect(inflatedReport.bandEditedPeakNm[2]).toBeGreaterThan(baselineReport.bandEditedPeakNm[2]);
+    // Firmware sub_3EDCC scales X input (not Y output), so peak remains bounded by table max (5.50 Nm),
+    // while non-unity modeGain removes factory RS5 exemption and flags severity !== 'ok'
+    expect(inflatedReport.bandEditedPeakNm[2]).toBeLessThanOrEqual(5.5);
     expect(inflatedReport.overall.severity).not.toBe('ok');
 
     // Non-monotonic curve14 row triggers sub_40516 -> DTC 0x3998 danger violation

@@ -87,7 +87,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </span>
           <span
             className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-400"
-            title={`${sourceLabel} · 8W0909144J SW 0411 Only`}
+            title={`${sourceLabel} · ODIS-E X0411 target: 8W0909144J (0411); H/0410 shares 7102 layout; update G/0409 first`}
           >
             8W0909144J · 0411
           </span>

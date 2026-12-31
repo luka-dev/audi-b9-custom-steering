@@ -11,7 +11,7 @@ import {
   readChassisFeel,
   resetChassisFeelFromBase,
 } from '../core/chassisFeel';
-import { readF32LE, readU16LE } from '../core/crc32';
+import { readF32LE, readU16LE, withRecalculatedTrailerCrc32, writeU16LE } from '../core/crc32';
 import {
   diffBlocks7102,
   evaluateAsilSafety,
@@ -19,7 +19,7 @@ import {
   writeCurveCellY,
   writeModeGain,
 } from '../core/mapCodec';
-import { exportEditedArtifact, importUserFile, loadStockWorkspace } from '../core/packageService';
+import { exportEditedArtifact, importOdisZipProfile, loadStockWorkspace } from '../core/packageService';
 import { applyPresetRecipe } from '../core/presets';
 import {
   applyParkingAndHighwayWeight,
@@ -150,8 +150,8 @@ describe('7102 mapCodec, Drive Select, ASIL-D and SW compatibility', () => {
     expect(readF32LE(track, 0x009c)).toBeCloseTo(224 / 256, 5);
 
     const zipArtifact = exportEditedArtifact(a5, track, 'odis_zip', 'track_feel');
-    const reimported = importUserFile(zipArtifact.fileName, zipArtifact.bytes, 'a5_0853');
-    expect(readChassisFeel(reimported.baseBlock7102).masterScore).toBe(100);
+    const reimported = importOdisZipProfile(zipArtifact.fileName, zipArtifact.bytes);
+    expect(readChassisFeel(reimported.block7102Bytes).masterScore).toBe(100);
 
     // Individual axis tweak + factory RS5 chassis + reset to Master stock
     const mixed = applyChassisFeelAxis(royce, 'activeReturn', 80);
@@ -272,5 +272,56 @@ describe('7102 mapCodec, Drive Select, ASIL-D and SW compatibility', () => {
     const report = evaluateDetailedSafety(stockParsed, stockParsed, 2);
     expect(report.overall.severity).toBe('ok');
     expect(report.violations).toEqual([]);
+
+    // P0-2: Tampered ASIL threshold/envelope/clamps with valid CRC must be flagged danger (never "ok")
+    const tampered = new Uint8Array(a5.baseBlock7102);
+    const dv = new DataView(tampered.buffer);
+    dv.setFloat32(0x003c, 5.0, true); // 5.0 Nm diff threshold
+    dv.setFloat32(0x03dc, 50.0, true); // 50 Nm envelope
+    writeU16LE(tampered, 0x00d6, 0x7fff); // curve14 clamp
+    const tamperedSigned = withRecalculatedTrailerCrc32(tampered);
+    const tamperedReport = evaluateDetailedSafety(parse7102(tamperedSigned), stockParsed, 2);
+    expect(tamperedReport.overall.severity).toBe('danger');
+    expect(tamperedReport.violations.some((v) => v.code === 'asil_params_tampered')).toBe(true);
+
+    // P0-2: Unknown byte modified outside maps/chassis must also flag danger
+    const unknownEdit = new Uint8Array(a5.baseBlock7102);
+    unknownEdit[0x0100] ^= 0x55;
+    const unknownReport = evaluateDetailedSafety(
+      parse7102(withRecalculatedTrailerCrc32(unknownEdit)),
+      stockParsed,
+      2,
+    );
+    expect(unknownReport.overall.severity).toBe('danger');
+    expect(unknownReport.violations.some((v) => v.code === 'unknown_bytes_modified')).toBe(true);
+
+    // P1-2: Exceeding ASIL speed-torque ceiling (curve14 x1.39) must be danger (asil_speed_ceiling)
+    const overCeiling = scaleLayerMode(a5.baseBlock7102, 'curve14', 'all', 1.39);
+    const ceilingReport = evaluateDetailedSafety(parse7102(overCeiling), stockParsed, 2);
+    expect(ceilingReport.overall.severity).toBe('danger');
+    expect(ceilingReport.violations.some((v) => v.code === 'asil_speed_ceiling' && v.severity === 'danger')).toBe(true);
+
+    // P1-3: High modeGain (255) must not hallucinate >5.50 Nm from a 5.50 Nm curve14 table under X-scaling
+    const highGain = writeModeGain(a5.baseBlock7102, 'curve14', 2, 255);
+    const highGainReport = evaluateDetailedSafety(parse7102(highGain), stockParsed, 2);
+    expect(highGainReport.bandEditedPeakNm[0]).toBeLessThanOrEqual(5.5);
+    expect(highGainReport.overall.severity).toBe('danger');
+    expect(highGainReport.violations.some((v) => v.code === 'mode_gain_hard')).toBe(true);
+
+    // P2: Non-zero curve10 at 0 km/h must be danger (c10_band0)
+    const badC10 = writeCurveCellY(a5.baseBlock7102, 'curve10', 2, 5, 250);
+    const badC10Report = evaluateDetailedSafety(parse7102(badC10), stockParsed, 2);
+    expect(badC10Report.overall.severity).toBe('danger');
+    expect(badC10Report.violations.some((v) => v.code === 'c10_band0' && v.severity === 'danger')).toBe(true);
+
+    // P2: Low R2 active return floor (< 256) must be flagged
+    const lowR2 = new Uint8Array(a5.baseBlock7102);
+    writeU16LE(lowR2, 0x0b4e + 6 * 2, 180);
+    const lowR2Report = evaluateDetailedSafety(
+      parse7102(withRecalculatedTrailerCrc32(lowR2)),
+      stockParsed,
+      2,
+    );
+    expect(lowR2Report.violations.some((v) => v.code === 'return_r2_floor')).toBe(true);
   });
 });

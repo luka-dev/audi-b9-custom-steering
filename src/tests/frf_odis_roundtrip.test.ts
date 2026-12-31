@@ -1,15 +1,16 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { zipSync } from 'fflate';
 import { MASTER_PROFILE } from '../assets/stock/stockPackages';
 import { crc32, verifyTrailerCrc32 } from '../core/crc32';
 import { packOdxToFrf, unpackFrfToOdx } from '../core/frf';
-import { parseOdisPackageZip } from '../core/odisPackage';
+import { buildOdisPackageZip, parseOdisPackageZip } from '../core/odisPackage';
 import { parseOdx, patchOdxPayload } from '../core/odx';
 import {
+  detectChassisTargetFromEntries,
   exportEditedArtifact,
   importOdisZipProfile,
-  importUserFile,
   loadStockWorkspace,
 } from '../core/packageService';
 import { scaleLayerMode } from '../core/transforms';
@@ -52,9 +53,10 @@ describe('Master ZDC ODX / FRF & ODIS ZIP round-trips', () => {
     expect(verifyTrailerCrc32(parsedFrfOdx.payload).valid).toBe(true);
     expect(parsedFrfOdx.payload).toEqual(edited);
 
-    // Reimport ODX -> exact match
-    const reimported = importUserFile(ws.odxFileName, Uint8Array.from(patchedOdx, (c) => c.charCodeAt(0) & 0xff));
-    expect(reimported.baseBlock7102).toEqual(edited);
+    // Direct ODX re-parse -> exact match
+    const reparsedOdx = parseOdx(patchedOdx);
+    expect(reparsedOdx.crcValid).toBe(true);
+    expect(reparsedOdx.payload).toEqual(edited);
   });
 
   it('exports self-contained 100% ODIS-E .zip for both Non-RS5 (0842) and Real RS5 (0888)', () => {
@@ -111,15 +113,54 @@ describe('Master ZDC ODX / FRF & ODIS ZIP round-trips', () => {
 
     expect(() => importOdisZipProfile('custom.frf', stdZip.bytes)).toThrow(/\.zip/i);
     expect(() => importOdisZipProfile('custom.odx', stdZip.bytes)).toThrow(/\.zip/i);
+
+    // P1-1: Outer filename must NEVER override internal ZIP entry chassis markers
+    expect(importOdisZipProfile('my-rs5-tune_0888.zip', stdZip.bytes).detectedChassisTarget).toBe('standard');
+    expect(importOdisZipProfile('non-rs5-backup_0842.zip', rs5Zip.bytes).detectedChassisTarget).toBe('rs5');
+    expect(detectChassisTargetFromEntries(['DB_044_7101_0842.frf', 'DB_044_7102_0888.frf'])).toBeNull();
+    expect(detectChassisTargetFromEntries(['1.xml', 'custom_7102.frf'])).toBeNull();
+  });
+
+  it('rejects corrupt 7102 trailer CRC32, wrong SOURCE-START-ADDRESS, and missing COMPRESSED_DATA', () => {
+    const ws = loadStockWorkspace('a5_0853');
+    const stdZip = exportEditedArtifact(ws, ws.baseBlock7102, 'odis_zip', 'crc_check', 'standard');
+    const unpacked = parseOdisPackageZip(stdZip.bytes);
+
+    // Corrupt trailer CRC32 inside valid ODX container -> importOdisZipProfile must reject
+    const badTrailer = new Uint8Array(ws.baseBlock7102);
+    badTrailer[badTrailer.length - 1] ^= 0xff;
+    const corruptZip = buildOdisPackageZip(unpacked, badTrailer);
+    expect(() => importOdisZipProfile('corrupt_trailer.zip', corruptZip)).toThrow(/trailer CRC32/i);
+
+    // Wrong SOURCE-START-ADDRESS (e.g. 7101 masquerading under a 7102 filename) -> reject
+    const wrongAddrOdx = unpacked.odx7102Template.replace(
+      /<SOURCE-START-ADDRESS>[^<]+<\/SOURCE-START-ADDRESS>/,
+      '<SOURCE-START-ADDRESS>00007101</SOURCE-START-ADDRESS>',
+    );
+    const wrongAddrFrf = packOdxToFrf('DB_044_7102_8W0_0842_00_X0411XZFAU49XXTOEM.odx', wrongAddrOdx);
+    const wrongAddrZip = zipSync({
+      'DB_044_7102_8W0_0842_00_X0411XZFAU49XXTOEM.frf': [wrongAddrFrf, { level: 6 }],
+    });
+    expect(() => parseOdisPackageZip(wrongAddrZip)).toThrow(/7101|expected 7102/i);
+
+    // Missing <COMPRESSED_DATA> in ParametrizeData XML -> buildOdisPackageZip must throw (not silently skip)
+    const brokenXmlPkg = {
+      ...unpacked,
+      zipEntries: {
+        ...unpacked.zipEntries,
+        '1.xml': new TextEncoder().encode('<PARAMETRIZE_DATA></PARAMETRIZE_DATA>'),
+      },
+    };
+    expect(() => buildOdisPackageZip(brokenXmlPkg, ws.baseBlock7102)).toThrow(/COMPRESSED_DATA/i);
   });
 
   it.skipIf(!existsSync(s4ZipPath))(
     'round-trips user-imported ODIS ZIP with synchronized outer & inner TAR payloads',
     () => {
-      const ws = importUserFile('B9_S4.zip', new Uint8Array(readFileSync(s4ZipPath)));
-      const edited = scaleLayerMode(ws.baseBlock7102, 'curve14', 2, 0.9);
-      const zipOut = exportEditedArtifact(ws, edited, 'odis_zip', 'dyn90');
-      const reparsedZip = parseOdisPackageZip(zipOut.bytes);
+      const basePkg = parseOdisPackageZip(new Uint8Array(readFileSync(s4ZipPath)));
+      const edited = scaleLayerMode(basePkg.block7102Payload, 'curve14', 2, 0.9);
+      const rebuiltZip = buildOdisPackageZip(basePkg, edited);
+      const reparsedZip = parseOdisPackageZip(rebuiltZip);
       expect(reparsedZip.block7102Payload).toEqual(edited);
       expect(crc32(reparsedZip.block7102Payload)).toBe(crc32(edited));
     },

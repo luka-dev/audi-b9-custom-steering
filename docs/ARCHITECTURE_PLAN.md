@@ -1,8 +1,8 @@
 # Архитектурный план: Audi B9 Custom Steering (`8W0909144`)
 
 **Формат:** 100% Client-Side Web App (TypeScript + React + Vite, без бэкенда, деплой на GitHub Pages)  
-**Платформа v1:** Audi B9 ZF EPS `8W0909144` (`J/0411` и `H/0410`), модульный адаптер `PlatformProfile` под будущие MLBevo (`Q7 4M0` и т.д.).  
-**Опора на реверс:** [`datasets/re_docs/RE_VALIDATION_REPORT.md`](../datasets/re_docs/RE_VALIDATION_REPORT.md)
+**Платформа v1:** Audi B9 ZF EPS `8W0909144` (`J/0411` основной таргет; `H/0410` делит раскладку `7102`), модульный адаптер `PlatformProfile` под будущие MLBevo (`Q7 4M0` и т.д.).  
+**Опора на реверс:** локальный отчёт RE-валидации прошивки `8W0909144J / 0411` (не входит в git-репозиторий).
 
 ---
 

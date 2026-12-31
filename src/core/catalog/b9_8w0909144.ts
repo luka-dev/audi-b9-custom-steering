@@ -13,7 +13,7 @@ export const B9_8W0909144_PROFILE: PlatformProfile = {
     '0407':
       '8W0909144F (0407) uses the older 7102 layout (curve15 @ 0x0684, curve14 @ 0x08D0). X0411/XP484 datasets are NOT directly compatible.',
     '0409':
-      '8W0909144G (0409) is shifted by -4 bytes (curve10 @ 0x068C, curve14 @ 0x1220)! Flashing X0411 directly will misalign maps. Flash FL_8W0909144J_0411 first (supported on HW 8W0909144B H08).',
+      '8W0909144G (0409) has an incompatible SW ID and a -4 byte 7102 table shift (curve10 @ 0x068C, curve14 @ 0x1220). ODIS-E will reject X0411 containers and raw flashing would misalign maps. Flash FL_8W0909144J_0411 first (supported on HW 8W0909144B H08).',
     '1181':
       '8W0909144P (1181) is a newer FDS-signed generation and is incompatible with pre-FDS 7102.',
   },

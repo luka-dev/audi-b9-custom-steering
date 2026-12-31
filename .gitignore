@@ -1,4 +1,4 @@
-# Local firmware & OEM dataset binaries (kept out of git)
+# Local research firmware & OEM dataset dumps (kept out of git; bundled app assets live in src/assets/stock/ and public/)
 datasets/
 firmwares/
 

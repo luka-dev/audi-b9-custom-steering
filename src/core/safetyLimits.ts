@@ -1,6 +1,6 @@
 import { getMasterBase7102Bytes, getOemXorRs50848Bytes } from '../assets/stock/stockPackages';
 import { B9_8W0909144_PROFILE } from './catalog/b9_8w0909144';
-import { readChassisFeel } from './chassisFeel';
+import { isChassisFeelOffset, readChassisFeel } from './chassisFeel';
 import {
   interpPiecewiseLinear,
   readF32LE,
@@ -9,7 +9,13 @@ import {
   writeU16LE,
 } from './crc32';
 import { hydrateAsStockFromBoilerplate } from './presets';
-import { DRIVE_SELECT_LABELS, type AsilSafetyWarning, type CurveLayerId, type DriveSelectMode, type Parsed7102 } from './types';
+import {
+  DRIVE_SELECT_LABELS,
+  type AsilSafetyWarning,
+  type CurveLayerId,
+  type DriveSelectMode,
+  type Parsed7102,
+} from './types';
 
 let cachedCanonicalRs5Bytes: Uint8Array | null = null;
 
@@ -24,9 +30,67 @@ function getCanonicalRs5BytesForSafety(): Uint8Array {
   return cachedCanonicalRs5Bytes;
 }
 
+/** Deterministic single-mode RS5 curve10 row resampled onto `stock` speed grid (mirrors copyFullModeWithAxes). */
+function matchesResampledRs5Curve10Row(
+  editedBytes: Uint8Array,
+  stockBytes: Uint8Array,
+  rs5Bytes: Uint8Array,
+  band: number,
+  mode: DriveSelectMode,
+): boolean {
+  const c10 = B9_8W0909144_PROFILE.layers.curve10;
+  const donorSpds = Array.from(
+    { length: c10.speedBands },
+    (_, b) => readU16LE(rs5Bytes, c10.tableOffset - 16 + b * 2) / 64,
+  );
+  const targetSpds = Array.from(
+    { length: c10.speedBands },
+    (_, b) => readU16LE(stockBytes, c10.tableOffset - 16 + b * 2) / 64,
+  );
+  const tSpd = targetSpds[band];
+  let loB = 0;
+  let hiB = c10.speedBands - 1;
+  for (let b = 0; b < c10.speedBands; b++) {
+    if (donorSpds[b] <= tSpd) loB = b;
+    if (donorSpds[b] >= tSpd) {
+      hiB = b;
+      break;
+    }
+  }
+  const loOff = c10.tableOffset + (loB * c10.modeCount + mode) * c10.strideBytes;
+  const hiOff = c10.tableOffset + (hiB * c10.modeCount + mode) * c10.strideBytes;
+  const dstOff = c10.tableOffset + (band * c10.modeCount + mode) * c10.strideBytes;
+  const span = donorSpds[hiB] - donorSpds[loB];
+  const frac = span > 0 ? (tSpd - donorSpds[loB]) / span : 0;
+  const refOff = frac < 0.5 ? loOff : hiOff;
+
+  // Header + X axis must match bracketing RS5 row
+  const xBytes = 2 + c10.pointCount * 2;
+  for (let i = 0; i < xBytes; i++) {
+    if (editedBytes[dstOff + i] !== rs5Bytes[refOff + i]) return false;
+  }
+  const loX = Array.from({ length: c10.pointCount }, (_, p) => readU16LE(rs5Bytes, loOff + 2 + p * 2));
+  const loY = Array.from({ length: c10.pointCount }, (_, p) =>
+    readU16LE(rs5Bytes, loOff + 2 + c10.pointCount * 2 + p * 2),
+  );
+  const hiX = Array.from({ length: c10.pointCount }, (_, p) => readU16LE(rs5Bytes, hiOff + 2 + p * 2));
+  const hiY = Array.from({ length: c10.pointCount }, (_, p) =>
+    readU16LE(rs5Bytes, hiOff + 2 + c10.pointCount * 2 + p * 2),
+  );
+  for (let p = 0; p < c10.pointCount; p++) {
+    const xVal = readU16LE(editedBytes, dstOff + 2 + p * 2);
+    const y0 = interpPiecewiseLinear(loX, loY, xVal);
+    const y1 = loB === hiB ? y0 : interpPiecewiseLinear(hiX, hiY, xVal);
+    const expectedY = Math.round(y0 + (y1 - y0) * frac);
+    const actualY = readU16LE(editedBytes, dstOff + 2 + c10.pointCount * 2 + p * 2);
+    if (actualY !== expectedY) return false;
+  }
+  return true;
+}
+
 function matchesFactoryRs5Row(
   edited: Parsed7102,
-  _stock: Parsed7102,
+  stock: Parsed7102,
   layer: CurveLayerId,
   band: number,
   mode: DriveSelectMode,
@@ -36,10 +100,38 @@ function matchesFactoryRs5Row(
   const rs5 = getCanonicalRs5BytesForSafety();
   const spec = B9_8W0909144_PROFILE.layers[layer];
   const off = spec.tableOffset + (band * spec.modeCount + mode) * spec.strideBytes;
+  let exact = true;
   for (let i = 0; i < spec.strideBytes; i++) {
-    if (edited.bytes[off + i] !== rs5[off + i]) return false;
+    if (edited.bytes[off + i] !== rs5[off + i]) {
+      exact = false;
+      break;
+    }
   }
-  return true;
+  if (exact) return true;
+  if (layer === 'curve10') {
+    return matchesResampledRs5Curve10Row(edited.bytes, stock.bytes, rs5, band, mode);
+  }
+  return false;
+}
+
+function isKnownEditableOffset(offset: number): boolean {
+  const c14 = B9_8W0909144_PROFILE.layers.curve14;
+  const c10 = B9_8W0909144_PROFILE.layers.curve10;
+  const c14End = c14.tableOffset + c14.speedBands * c14.modeCount * c14.strideBytes;
+  const c10End = c10.tableOffset + c10.speedBands * c10.modeCount * c10.strideBytes;
+  if (offset >= c14.tableOffset && offset < c14End) return true;
+  if (offset >= c10.tableOffset && offset < c10End) return true;
+  if (offset >= 0x02cb && offset <= 0x02d0) return true;
+  if (isChassisFeelOffset(offset)) return true;
+  return false;
+}
+
+function isCriticalSafetyOffset(offset: number): boolean {
+  if (offset >= 0x003c && offset <= 0x003f) return true; // ASIL-D diffThresholdNm
+  if (offset >= 0x0044 && offset <= 0x0047) return true; // ASIL-D maxTorqueLimit
+  if (offset >= 0x00cc && offset <= 0x00d9) return true; // Hard torque clamps (damping, return, curve14, final motor)
+  if (offset >= 0x03cc && offset <= 0x03eb) return true; // ASIL-D float speed-torque envelope
+  return false;
 }
 
 /**
@@ -55,7 +147,7 @@ function matchesFactoryRs5Row(
 export const SAFE_LIMITS = {
   curve14: {
     hardClampQ10: 7168, // 7102[0x00D6] = 7.00 Nm
-    recommendedMaxPeakQ10: 6400, // 6.25 Nm (leaves ASIL headroom at 0 km/h under 7.50 Nm)
+    recommendedMaxPeakQ10: 6200, // 6.05 Nm (aligned with catalog maxRecommendedY & warn threshold)
     oemMaxQ10: 5939, // RS5 MY24 peak
     requireZeroAtPoint0: true, // All 6 OEMs keep p0 = 0 to avoid center pull/buzz
     safeScaleFactorRange: [0.6, 1.25] as const,
@@ -206,13 +298,15 @@ export function readSub3F2D0SpeedScalar(bytes: Uint8Array, speedKmh: number): nu
   return ys[cnt - 1];
 }
 
-/** Evaluates ASIL-D safety margins, envelope headroom, LPF sync, and deadzone integrity. */
+/** Evaluates ASIL-D safety margins, envelope headroom, LPF sync, tamper integrity, and deadzone integrity. */
 export function evaluateDetailedSafety(
   edited: Parsed7102,
   stock: Parsed7102,
   activeMode: DriveSelectMode = 2,
 ): DetailedSafetyReport {
-  const envelope = readAsilSpeedEnvelope(edited.bytes);
+  const editedEnvelope = readAsilSpeedEnvelope(edited.bytes);
+  const stockEnvelope = readAsilSpeedEnvelope(stock.bytes);
+  const rs5Bytes = getCanonicalRs5BytesForSafety();
   const violations: SafetyViolation[] = [];
   let maxDeltaPct = 0;
   let maxCellQ10 = 0;
@@ -223,21 +317,73 @@ export function evaluateDetailedSafety(
   let hasHardCellClampViolation = false;
   let invalidModelDetail: string | null = null;
 
-  const isEnvelopeValid =
-    envelope.speedsKmh.every((v) => Number.isFinite(v) && v >= 0) &&
-    envelope.speedsKmh.every((v, idx, arr) => idx === 0 || arr[idx - 1] <= v) &&
-    envelope.maxMotorNm.every((v) => Number.isFinite(v) && v > 0) &&
-    Number.isFinite(edited.asilParams.diffThresholdNm) &&
-    edited.asilParams.diffThresholdNm > 0;
+  const isEnvelopeFinite = (env: AsilSpeedEnvelope, diffNm: number) =>
+    env.speedsKmh.every((v) => Number.isFinite(v) && v >= 0) &&
+    env.speedsKmh.every((v, idx, arr) => idx === 0 || arr[idx - 1] <= v) &&
+    env.maxMotorNm.every((v) => Number.isFinite(v) && v > 0) &&
+    Number.isFinite(diffNm) &&
+    diffNm > 0;
 
-  if (!isEnvelopeValid) {
+  const isEditedEnvelopeValid = isEnvelopeFinite(editedEnvelope, edited.asilParams.diffThresholdNm);
+  const isStockEnvelopeValid = isEnvelopeFinite(stockEnvelope, stock.asilParams.diffThresholdNm);
+
+  if (!isEditedEnvelopeValid || !isStockEnvelopeValid) {
     invalidModelDetail =
       'Non-finite or malformed ASIL-D envelope/threshold floats in 7102 (0x003C / 0x03CC..0x03EB).';
   }
 
+  // Detect tampering of critical ASIL/clamp bytes and any unknown bytes outside maps/chassis vs stock & canonical RS5
+  let criticalTamperedCount = 0;
+  let unknownModifiedCount = 0;
+  const dataLimit = edited.bytes.length - 4;
+  for (let i = 0; i < dataLimit; i++) {
+    if (edited.bytes[i] === stock.bytes[i] || edited.bytes[i] === rs5Bytes[i]) continue;
+    if (isCriticalSafetyOffset(i)) {
+      criticalTamperedCount++;
+    } else if (!isKnownEditableOffset(i)) {
+      unknownModifiedCount++;
+    }
+  }
+
+  if (!edited.trailerCrcValid) {
+    violations.push({
+      severity: 'danger',
+      code: 'trailer_crc_invalid',
+      title: 'Invalid 7102 trailer CRC32 (0x1FFC)',
+      details:
+        'The 8 KB 7102 payload failed its internal CRC32 check. Re-export or re-import a valid package.',
+    });
+  }
+
+  if (criticalTamperedCount > 0) {
+    violations.push({
+      severity: 'danger',
+      code: 'asil_params_tampered',
+      title: `Critical ASIL-D / hardware clamp bytes modified (${criticalTamperedCount} B)`,
+      details:
+        'Safety thresholds (0x003C/0x0044), torque clamps (0x00CC..0x00D9), or ASIL-D speed envelope (0x03CC..0x03EB) differ from verified OEM stock.',
+    });
+  }
+
+  if (unknownModifiedCount > 0) {
+    violations.push({
+      severity: 'danger',
+      code: 'unknown_bytes_modified',
+      title: `${unknownModifiedCount} bytes modified outside known steering maps/chassis`,
+      details:
+        'Unrecognized bytes differ from both OEM A/S (0853) and RS5 (0848) baselines. Inspect Limits & Diff or reset to OEM stock.',
+    });
+  }
+
+  // Always evaluate headroom against the trusted stock ASIL-D envelope (never trust tampered edited floats)
+  const envelope = isStockEnvelopeValid ? stockEnvelope : editedEnvelope;
+  const trustedDiffThresholdNm = isStockEnvelopeValid
+    ? stock.asilParams.diffThresholdNm
+    : edited.asilParams.diffThresholdNm;
+
   const bandEditedPeakNm = new Array<number>(8).fill(0);
   const bandCeilingsRaw = edited.curve14SpeedsKmh.map((spd) =>
-    isEnvelopeValid ? interpolateAsilCeilingNm(envelope, spd) : Number.NaN,
+    isStockEnvelopeValid ? interpolateAsilCeilingNm(envelope, spd) : Number.NaN,
   );
   const bandCeilingsNm = bandCeilingsRaw.map((v) =>
     Number.isFinite(v) ? Number(v.toFixed(2)) : 0,
@@ -248,19 +394,21 @@ export function evaluateDetailedSafety(
     const rowS = stock.curve14[r];
     const gainScale = edited.modeGains.curve14[rowE.mode] / 128;
     const coldSpeedScalar = readSub3F2D0SpeedScalar(edited.bytes, rowE.speedKmh);
-    const stockGainScale = stock.modeGains.curve14[rowS.mode] / 128;
     if (!Number.isFinite(coldSpeedScalar) || coldSpeedScalar < 0) {
       invalidModelDetail ??= 'Malformed sub_3F2D0 cold-temp speed multiplier table (0x0DE4).';
     }
     const rowPeakQ10 = Math.max(...rowE.y);
     const stockPeakQ10 = Math.max(...rowS.y);
-    // Warm operating temp (>=20..23°C): 0x0DD8=0 and 0x0DB4=1024, so sub_3F2D0 speed multiplier is 1.0x
-    const effectivePeakNm = (rowPeakQ10 / 1024) * gainScale;
-    const stockEffectivePeakNm = (stockPeakQ10 / 1024) * stockGainScale;
-    if (Number.isFinite(effectivePeakNm)) {
+    // Firmware J0411 sub_3EDCC: 0x02CE modeGain scales X input torsion torque BEFORE lookup,
+    // never Y output. Evaluate realistic 8.0 Nm driver-torque peak via X-scaling (bounded by tableMaxNm),
+    // and check ASIL ceiling against the full tableMaxNm so gain < 128 never masks over-ceiling curves.
+    const tableMaxNm = rowPeakQ10 / 1024;
+    const stockTableMaxNm = stockPeakQ10 / 1024;
+    const xScaledPeakNm = interpPiecewiseLinear(rowE.x, rowE.y, 8192 * gainScale) / 1024;
+    if (Number.isFinite(xScaledPeakNm)) {
       bandEditedPeakNm[rowE.speedBand] = Math.max(
         bandEditedPeakNm[rowE.speedBand],
-        Number(effectivePeakNm.toFixed(2)),
+        Number(xScaledPeakNm.toFixed(2)),
       );
     }
 
@@ -275,10 +423,10 @@ export function evaluateDetailedSafety(
     );
 
     const bandCeiling = bandCeilingsRaw[rowE.speedBand];
-    if (!isFactoryRs5Row && Number.isFinite(bandCeiling) && Number.isFinite(effectivePeakNm)) {
+    if (!isFactoryRs5Row && Number.isFinite(bandCeiling) && Number.isFinite(tableMaxNm)) {
       const allowedCeiling =
-        Math.max(bandCeiling, stockEffectivePeakNm) + edited.asilParams.diffThresholdNm;
-      if (effectivePeakNm > allowedCeiling) {
+        Math.max(bandCeiling, stockTableMaxNm) + trustedDiffThresholdNm;
+      if (tableMaxNm > allowedCeiling) {
         hasSpeedCeilingViolation = true;
       }
     }
@@ -363,19 +511,19 @@ export function evaluateDetailedSafety(
 
   if (hasBand0C10Violation) {
     violations.push({
-      severity: 'warn',
+      severity: 'danger',
       code: 'c10_band0',
       title: 'Non-zero values in 0 km/h row of curve10',
       details:
-        'Stock 0 km/h row of curve10 is always 0 to prevent stationary shudder while parked.',
+        'Stock 0 km/h row of curve10 must remain 0 to prevent stationary shudder while parked.',
     });
   }
   if (hasSpeedCeilingViolation) {
     violations.push({
-      severity: 'warn',
+      severity: 'danger',
       code: 'asil_speed_ceiling',
-      title: 'curve14 × ModeGain approaches ASIL-D ceiling 7102[0x03CC]',
-      details: `High-speed ASIL-D envelope is calibrated up to ${bandCeilingsNm[7].toFixed(2)} Nm @ 250 km/h.`,
+      title: 'curve14 peak exceeds ASIL-D speed-torque ceiling 7102[0x03CC]',
+      details: `Peak assist exceeds stock ASIL-D envelope + ${trustedDiffThresholdNm.toFixed(2)} Nm threshold (250 km/h limit: ${bandCeilingsNm[7].toFixed(2)} Nm).`,
     });
   }
 
@@ -401,6 +549,22 @@ export function evaluateDetailedSafety(
     });
   }
 
+  // Enforce R2 active return speed-gain floor (0x0B4C, cnt=6)
+  const r2Cnt = Math.min(6, Math.max(2, readU16LE(edited.bytes, 0x0b4c)));
+  let r2MinY = 1024;
+  for (let i = 0; i < r2Cnt; i++) {
+    r2MinY = Math.min(r2MinY, readU16LE(edited.bytes, 0x0b4e + r2Cnt * 2 + i * 2));
+  }
+  if (r2MinY < SAFE_LIMITS.returnR2SpeedQ10.safeMinFloorQ10) {
+    violations.push({
+      severity: r2MinY < 128 ? 'danger' : 'warn',
+      code: 'return_r2_floor',
+      title: `Low R2 active return floor (${r2MinY} Q10)`,
+      details: `Active return table 0x0B4C drops below safe floor (${SAFE_LIMITS.returnR2SpeedQ10.safeMinFloorQ10} Q10), weakening self-centering out of turns.`,
+    });
+  }
+
+  let hasSoftReturnWarn = false;
   for (const mr of chassis.modeReturns) {
     if (
       mr.returnStrengthGain < 20 ||
@@ -415,6 +579,21 @@ export function evaluateDetailedSafety(
         details: `Return strength=${mr.returnStrengthGain} (20..120), snap speed=${mr.returnAttackGain} (40..600).`,
       });
       break;
+    }
+    if (
+      !hasSoftReturnWarn &&
+      (mr.returnStrengthGain < SAFE_LIMITS.modeReturnStrength.safeRange[0] ||
+        mr.returnStrengthGain > SAFE_LIMITS.modeReturnStrength.safeRange[1] ||
+        mr.returnAttackGain < SAFE_LIMITS.modeReturnAttack.safeRange[0] ||
+        mr.returnAttackGain > SAFE_LIMITS.modeReturnAttack.safeRange[1])
+    ) {
+      hasSoftReturnWarn = true;
+      violations.push({
+        severity: 'warn',
+        code: 'return_soft_range',
+        title: `Aggressive return scalar in ${DRIVE_SELECT_LABELS[mr.mode]}`,
+        details: `Recommended range: strength ${SAFE_LIMITS.modeReturnStrength.safeRange[0]}..${SAFE_LIMITS.modeReturnStrength.safeRange[1]}, snap speed ${SAFE_LIMITS.modeReturnAttack.safeRange[0]}..${SAFE_LIMITS.modeReturnAttack.safeRange[1]}.`,
+      });
     }
   }
 
@@ -451,20 +630,32 @@ export function evaluateDetailedSafety(
     });
   }
 
-  // Compute human cockpit telemetry (0..100%) for the active Drive Select mode
+  // Compute human cockpit telemetry (0..100%) for the active Drive Select mode using true X-scaled curve14 lookup
   const parkRowsEdited = edited.curve14.filter((r) => r.mode === activeMode && r.speedBand === 0);
   const parkRowsStock = stock.curve14.filter((r) => r.mode === activeMode && r.speedBand === 0);
   const hwyRowsEdited = edited.curve14.filter((r) => r.mode === activeMode && r.speedBand >= 5);
   const hwyRowsStock = stock.curve14.filter((r) => r.mode === activeMode && r.speedBand >= 5);
 
-  const avgY = (rows: typeof parkRowsEdited) => {
-    const vals = rows.flatMap((r) => r.y.slice(2));
-    return vals.reduce((a, b) => a + b, 0) / Math.max(1, vals.length);
+  const activeGainScale = edited.modeGains.curve14[activeMode] / 128;
+  const stockActiveGainScale = stock.modeGains.curve14[activeMode] / 128;
+  const evalMeanAssistRatio = (
+    editedRows: typeof parkRowsEdited,
+    stockRows: typeof parkRowsStock,
+  ) => {
+    let eSum = 0;
+    let sSum = 0;
+    for (let idx = 0; idx < Math.min(editedRows.length, stockRows.length); idx++) {
+      const rE = editedRows[idx];
+      const rS = stockRows[idx];
+      for (const x of rS.x.slice(2)) {
+        eSum += interpPiecewiseLinear(rE.x, rE.y, x * activeGainScale);
+        sSum += interpPiecewiseLinear(rS.x, rS.y, x * stockActiveGainScale);
+      }
+    }
+    return sSum > 0 ? eSum / sSum : 1;
   };
-  const gainRatio =
-    edited.modeGains.curve14[activeMode] / Math.max(1, stock.modeGains.curve14[activeMode]);
-  const parkRatio = (avgY(parkRowsEdited) / Math.max(1, avgY(parkRowsStock))) * gainRatio;
-  const hwyRatio = (avgY(hwyRowsEdited) / Math.max(1, avgY(hwyRowsStock))) * gainRatio;
+  const parkRatio = evalMeanAssistRatio(parkRowsEdited, parkRowsStock);
+  const hwyRatio = evalMeanAssistRatio(hwyRowsEdited, hwyRowsStock);
 
   const modeReturn = chassis.modeReturns[activeMode];
   const parkingEasePct = Math.max(5, Math.min(98, Math.round(62 + (parkRatio - 1) * 120)));
@@ -494,7 +685,7 @@ export function evaluateDetailedSafety(
       severity: 'danger',
       code: 'asil_extreme_delta',
       title: `Extreme boost delta (${Math.round(maxDeltaPct)}%, peak ${(maxCellQ10 / 1024).toFixed(2)} Nm)`,
-      details: `Large deviation from baseline exceeds ASIL-D comfort margin (0x003C=${edited.asilParams.diffThresholdNm.toFixed(2)} Nm).`,
+      details: `Large deviation from baseline exceeds ASIL-D comfort margin (0x003C=${trustedDiffThresholdNm.toFixed(2)} Nm).`,
     });
   }
 
@@ -521,7 +712,7 @@ export function evaluateDetailedSafety(
   if (violations.length > 0 && severity !== 'ok') {
     message = `${violations[0].title}: ${violations[0].details}`;
   } else if (severity === 'danger') {
-    message = `High ASIL-D deviation risk (${Math.round(maxDeltaPct)}% delta, peak ${(maxCellQ10 / 1024).toFixed(2)} Nm vs 0x003C=${edited.asilParams.diffThresholdNm.toFixed(2)} Nm). Reduce extreme boost deltas.`;
+    message = `High ASIL-D deviation risk (${Math.round(maxDeltaPct)}% delta, peak ${(maxCellQ10 / 1024).toFixed(2)} Nm vs 0x003C=${trustedDiffThresholdNm.toFixed(2)} Nm). Reduce extreme boost deltas.`;
   } else if (severity === 'warn') {
     message = `Elevated tuning delta (+-${Math.round(maxDeltaPct)}%, peak ${(maxCellQ10 / 1024).toFixed(2)} Nm). Within ASIL-D headroom (0x03CC @ 250 = ${bandCeilingsNm[7]} Nm).`;
   } else {
